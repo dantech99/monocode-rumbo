@@ -18,11 +18,6 @@ import {
 } from "../../features/sessions/model/inFlight";
 import { leafIds, type WorkspaceTab } from "../../features/workspace/model/layout";
 import { killPty } from "../../platform/tauri/pty";
-import {
-  projectTerminalFileIds,
-  type DockSide,
-  type ProjectTerminalDock,
-} from "../../features/projects/model/projectTerminal";
 import { sessionWorkCwd, type Session } from "../../features/sessions/model/session";
 import { sessionChildHarnesses } from "../../features/sessions/model/handoff";
 import {
@@ -67,9 +62,7 @@ let liveWorkspace: {
   tabs: () => WorkspaceTab[];
   activeTabId: () => string;
   projectCwd: () => string;
-  projectTerminals: () => ProjectTerminalDock[];
   projectReturnMemory: () => ProjectReturnMemory;
-  lastDockSide: () => DockSide | null;
   keepTab?: (tab: WorkspaceTab) => boolean;
   flush: () => void;
 } | null = null;
@@ -83,10 +76,8 @@ export function setQuitWorkspace(
   tabs: () => WorkspaceTab[],
   activeTabId: () => string,
   projectCwd: () => string,
-  projectTerminals: () => ProjectTerminalDock[],
   projectReturnMemory: () => ProjectReturnMemory,
   flush: () => void,
-  lastDockSide: () => DockSide | null = () => null,
   keepTab?: (tab: WorkspaceTab) => boolean,
 ): () => void {
   liveWorkspace = {
@@ -94,9 +85,7 @@ export function setQuitWorkspace(
     tabs,
     activeTabId,
     projectCwd,
-    projectTerminals,
     projectReturnMemory,
-    lastDockSide,
     keepTab,
     flush,
   };
@@ -122,8 +111,6 @@ export async function handleQuitRequested(): Promise<boolean> {
         liveWorkspace.projectCwd(),
         liveWorkspace.projectReturnMemory(),
         "quit",
-        liveWorkspace.projectTerminals(),
-        liveWorkspace.lastDockSide() ?? undefined,
         liveWorkspace.keepTab,
       );
       return true;
@@ -203,8 +190,6 @@ export async function closeBusyWindow(): Promise<void> {
     liveWorkspace.activeTabId(),
     liveWorkspace.projectCwd(),
     liveWorkspace.projectReturnMemory(),
-    liveWorkspace.projectTerminals(),
-    liveWorkspace.lastDockSide() ?? undefined,
   );
 }
 
@@ -383,8 +368,6 @@ export async function persistQuitState(
   projectCwd: string,
   memory: ProjectReturnMemory,
   mode: "quit" | "unload" = "quit",
-  projectTerminals: ProjectTerminalDock[] = [],
-  lastDockSide?: DockSide,
   keepTab?: (tab: WorkspaceTab) => boolean,
 ): Promise<void> {
   const refs = inFlightRefs(sessions, tabs);
@@ -412,8 +395,6 @@ export async function persistQuitState(
         activeTabId,
         projectCwd,
         memory,
-        projectTerminals,
-        lastDockSide,
         keepTab,
       ),
     ),
@@ -438,8 +419,6 @@ async function persistBootingResume(workspace: ResumedWorkspace): Promise<void> 
       workspace.activeTabId,
       workspace.projectCwd,
       workspace.projectReturnMemory ?? new Map(),
-      workspace.projectTerminals ?? [],
-      workspace.lastDockSide,
     ),
   ).catch(() => undefined);
   await replaceInFlightSessions(
@@ -458,8 +437,6 @@ async function confirmAndCloseWindow(
   activeTabId: string,
   projectCwd: string,
   memory: ProjectReturnMemory,
-  projectTerminals: ProjectTerminalDock[] = [],
-  lastDockSide?: DockSide,
 ): Promise<void> {
   if (quitDialogOpen) return;
   quitDialogOpen = true;
@@ -481,10 +458,8 @@ async function confirmAndCloseWindow(
         projectCwd,
         memory,
         "quit",
-        projectTerminals,
-        lastDockSide,
       );
-      await reapWindowRuntime(sessions, tabs, projectTerminals, false);
+      await reapWindowRuntime(sessions, tabs, false);
       await closeCurrentWindow();
     } catch {
       quitting = false;
@@ -497,7 +472,6 @@ async function confirmAndCloseWindow(
 export async function reapWindowRuntime(
   sessions: Session[],
   tabs: WorkspaceTab[],
-  projectTerminals: ProjectTerminalDock[] = [],
   includeAllChildren = true,
 ): Promise<void> {
   await Promise.all(
@@ -510,9 +484,7 @@ export async function reapWindowRuntime(
     ),
   );
   await Promise.all(
-    [...terminalFileIds(tabs), ...projectTerminalFileIds(projectTerminals)].map(
-      (id) => killPty(id),
-    ),
+    terminalFileIds(tabs).map((id) => killPty(id)),
   );
   // Catalog probes, title generators, and usage scrapers are not session
   // children. Drop them so an unused Pi/Codex probe cannot outlive the window.

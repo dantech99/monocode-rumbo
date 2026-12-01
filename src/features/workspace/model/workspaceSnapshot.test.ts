@@ -12,6 +12,7 @@ import {
   newChangesTab,
   newCommitTab,
   newFileTab,
+  newEditorPane,
   newEditorWorkspaceTab,
   newReleaseNotesWorkspaceTab,
   newSessionChangesTab,
@@ -19,7 +20,6 @@ import {
   newTerminalFile,
   splitPane,
 } from "./layout";
-import { createProjectTerminal } from "../../projects/model/projectTerminal";
 import { newSession, type Session } from "../../sessions/model/session";
 import {
   collectWorkspaceSnapshot,
@@ -240,7 +240,7 @@ describe("collectWorkspaceSnapshot", () => {
       }),
     ]);
     expect("blocks" in snapshot.sessions[0]!).toBe(false);
-    expect(snapshot.projectTerminals).toEqual([]);
+    expect("projectTerminals" in snapshot).toBe(false);
   });
 
   it("drops agent tabs, and the pane holding only them", () => {
@@ -399,51 +399,6 @@ describe("collectWorkspaceSnapshot", () => {
     });
     expect(workspace?.sessions).toEqual([]);
   });
-
-  it("stores the project terminal dock", () => {
-    const term = newTerminalFile("/tmp/a", "zsh");
-    const dock = createProjectTerminal("/tmp/a", term);
-    const snapshot = collectWorkspaceSnapshot(
-      [{ ...newTab("s1"), id: "t1" }],
-      [],
-      "t1",
-      "/tmp/a",
-      new Map(),
-      [dock],
-    );
-    expect(snapshot.projectTerminals).toEqual([
-      expect.objectContaining({
-        projectPath: "/tmp/a",
-        side: "bottom",
-        open: true,
-      }),
-    ]);
-    expect(snapshot.projectTerminals[0]?.pane.files[0]?.id).toBe(term.id);
-  });
-
-  it("stores the last dock side for new projects", () => {
-    const term = newTerminalFile("/tmp/a", "zsh");
-    const dock = createProjectTerminal("/tmp/a", term);
-    const snapshot = collectWorkspaceSnapshot(
-      [{ ...newTab("s1"), id: "t1" }],
-      [],
-      "t1",
-      "/tmp/a",
-      new Map(),
-      [dock],
-      "right",
-    );
-    expect(snapshot.lastDockSide).toBe("right");
-    expect(
-      collectWorkspaceSnapshot(
-        [{ ...newTab("s1"), id: "t1" }],
-        [],
-        "t1",
-        "/tmp/a",
-        new Map(),
-      ).lastDockSide,
-    ).toBeUndefined();
-  });
 });
 
 describe("parseWorkspaceSnapshot", () => {
@@ -455,21 +410,35 @@ describe("parseWorkspaceSnapshot", () => {
     ).toBeNull();
   });
 
-  it("keeps a valid last dock side and drops an invalid one", () => {
-    const term = newTerminalFile("/tmp/a", "zsh");
-    const snapshot = collectWorkspaceSnapshot(
-      [{ ...newTab("s1"), id: "t1" }],
-      [],
-      "t1",
-      "/tmp/a",
-      new Map(),
-      [createProjectTerminal("/tmp/a", term)],
-      "right",
-    );
-    const raw = JSON.parse(JSON.stringify(snapshot)) as Record<string, unknown>;
-    expect(parseWorkspaceSnapshot(raw)?.lastDockSide).toBe("right");
-    raw.lastDockSide = "diagonal";
-    expect(parseWorkspaceSnapshot(raw)?.lastDockSide).toBeUndefined();
+  it("reopens terminals from a legacy project dock as tabs", () => {
+    const term = newTerminalFile("/tmp/a", "zsh", "/tmp/repo");
+    const raw = {
+      tabs: [{ ...newTab("s1"), id: "t1" }],
+      activeTabId: "t1",
+      projectCwd: "/tmp/repo",
+      projectTerminals: [
+        {
+          projectPath: "/tmp/repo",
+          pane: newEditorPane(term),
+          side: "bottom",
+          size: 220,
+          open: true,
+        },
+        { projectPath: "/tmp/b", pane: null, side: "left" },
+      ],
+      lastDockSide: "right",
+    };
+    const parsed = parseWorkspaceSnapshot(raw);
+    expect(parsed?.tabs).toHaveLength(2);
+    expect(parsed?.tabs[0]?.id).toBe("t1");
+    expect(parsed?.tabs[1]?.terminalPanes[0]?.files[0]).toMatchObject({
+      id: term.id,
+      cwd: "/tmp/a",
+      projectCwd: "/tmp/repo",
+      terminal: true,
+    });
+    expect(parsed && "projectTerminals" in parsed).toBe(false);
+    expect(parsed && "lastDockSide" in parsed).toBe(false);
   });
 
   it("drops unknown fields and repairs a missing active tab", () => {
@@ -676,52 +645,30 @@ describe("hydrateWorkspaceSnapshot", () => {
     expect(workspace?.tabs[0]?.terminalPanes[0]?.files[0]?.terminal).toBe(true);
   });
 
-  it("restores a project terminal dock", () => {
+  it("restores legacy dock terminals as terminal tabs", () => {
     const term = { ...newTerminalFile("/tmp/a"), foreground: "vite" };
-    const dock = {
-      ...createProjectTerminal("/tmp/a", term),
-      side: "left" as const,
-      size: 300,
-      open: false,
-    };
-    const snapshot = collectWorkspaceSnapshot(
-      [{ ...newTab("s1"), id: "t1" }],
-      [],
-      "t1",
-      "/tmp/a",
+    const workspace = hydrateWorkspaceSnapshot(
+      {
+        tabs: [{ ...newTab("s1"), id: "t1" }],
+        sessions: [],
+        activeTabId: "t1",
+        projectCwd: "/tmp/a",
+        projectTerminals: [
+          {
+            projectPath: "/tmp/a",
+            pane: newEditorPane(term),
+            side: "left",
+            size: 300,
+            open: false,
+          },
+        ],
+      } as Parameters<typeof hydrateWorkspaceSnapshot>[0],
       new Map(),
-      [dock],
     );
-    const workspace = hydrateWorkspaceSnapshot(snapshot, new Map());
-    expect(workspace?.projectTerminals).toEqual([
-      expect.objectContaining({
-        projectPath: "/tmp/a",
-        side: "left",
-        size: 300,
-        open: false,
-      }),
-    ]);
-    expect(workspace?.projectTerminals?.[0]?.pane.files[0]?.terminal).toBe(
-      true,
-    );
-    expect(
-      workspace?.projectTerminals?.[0]?.pane.files[0]?.foreground,
-    ).toBeUndefined();
-  });
-
-  it("restores the last dock side", () => {
-    const term = newTerminalFile("/tmp/a", "zsh");
-    const snapshot = collectWorkspaceSnapshot(
-      [{ ...newTab("s1"), id: "t1" }],
-      [],
-      "t1",
-      "/tmp/a",
-      new Map(),
-      [createProjectTerminal("/tmp/a", term)],
-      "left",
-    );
-    const workspace = hydrateWorkspaceSnapshot(snapshot, new Map());
-    expect(workspace?.lastDockSide).toBe("left");
+    const file = workspace?.tabs[1]?.terminalPanes[0]?.files[0];
+    expect(file?.terminal).toBe(true);
+    expect(file?.foreground).toBeUndefined();
+    expect(workspace?.activeTabId).toBe("t1");
   });
 });
 
@@ -737,8 +684,6 @@ describe("worktree tab cleanup", () => {
       "tab-feature",
       "/repo",
       new Map(),
-      [],
-      undefined,
       (tab) => tab.id !== "tab-feature",
     );
     expect(snapshot.tabs.map((tab) => tab.id)).toEqual(["tab-main"]);

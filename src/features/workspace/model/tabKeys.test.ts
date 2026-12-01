@@ -102,9 +102,7 @@ describe("tabCommand", () => {
       "close-others",
     );
     expect(tabCommand(key({ key: "d", metaKey: true }))).toBe("split-right");
-    expect(tabCommand(key({ key: "j", metaKey: true }))).toBe(
-      "toggle-terminal",
-    );
+    expect(tabCommand(key({ key: "j", metaKey: true }))).toBeNull();
   });
 
   it("walks tab visit history with cmd-brackets", () => {
@@ -288,30 +286,27 @@ describe("focusedBusyAgentSessionId", () => {
   const sessions = [{ id: "session-a", busy: true }];
 
   it("returns only the busy agent session in the exact active tab", () => {
-    expect(focusedBusyAgentSessionId("tab-a", tabs, sessions, false)).toBe(
+    expect(focusedBusyAgentSessionId("tab-a", tabs, sessions)).toBe(
       "session-a",
     );
     expect(
-      focusedBusyAgentSessionId("missing", tabs, sessions, false),
+      focusedBusyAgentSessionId("missing", tabs, sessions),
     ).toBeNull();
   });
 
-  it("does not stop through diff, terminal-dock, editor, or idle focus", () => {
+  it("does not stop through diff, editor, or idle focus", () => {
     expect(
       focusedBusyAgentSessionId(
         "tab-a",
         [{ ...tabs[0], diffFocused: true }],
         sessions,
-        false,
       ),
     ).toBeNull();
-    expect(focusedBusyAgentSessionId("tab-a", tabs, sessions, true)).toBeNull();
     expect(
       focusedBusyAgentSessionId(
         "tab-a",
         [{ id: "tab-a", focusedId: "editor-pane" }],
         sessions,
-        false,
       ),
     ).toBeNull();
     expect(
@@ -319,7 +314,6 @@ describe("focusedBusyAgentSessionId", () => {
         "tab-a",
         tabs,
         [{ id: "session-a", busy: false }],
-        false,
       ),
     ).toBeNull();
   });

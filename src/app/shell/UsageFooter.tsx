@@ -1,4 +1,4 @@
-import { RefreshCw, Terminal } from "../../shared/ui/icons";
+import { RefreshCw } from "../../shared/ui/icons";
 import {
   useCallback,
   useEffect,
@@ -33,7 +33,6 @@ import {
   runningTerminalChipLabel,
   type RunningTerminal,
 } from "../../features/terminal/model/terminalTab";
-import { MOD } from "../../platform/tauri/platform";
 import {
   USAGE_CHIP_CLASSES,
   USAGE_REFRESH_CLASSES,
@@ -73,10 +72,6 @@ export function UsageFooter({
   terminals = [],
   terminalOpen = false,
   onToggleTerminal,
-  onNewTerminal,
-  onToggleProjectTerminal,
-  projectTerminalActive = false,
-  projectTerminalOpen = false,
   onSelectAccount,
   onManageAccounts,
   inset = false,
@@ -88,10 +83,6 @@ export function UsageFooter({
   terminals?: RunningTerminal[];
   terminalOpen?: boolean;
   onToggleTerminal?: (fileId: string) => void;
-  onNewTerminal?: () => void;
-  onToggleProjectTerminal?: () => void;
-  projectTerminalActive?: boolean;
-  projectTerminalOpen?: boolean;
   onSelectAccount?: (
     provider: ProviderAccountProvider,
     accountId: string,
@@ -107,18 +98,9 @@ export function UsageFooter({
     providers.some((provider) => provider !== "opencode") ||
     (providers.includes("opencode") && opencode.status !== "unavailable");
   const showTerminals = terminals.length > 0;
-  const showTerminalButton = Boolean(
-    onNewTerminal || onToggleProjectTerminal,
-  );
-  const terminalLabel = projectTerminalActive
-    ? "Terminal"
-    : `New Terminal (${MOD}\`)`;
-  const onTerminalClick = projectTerminalActive
-    ? (onToggleProjectTerminal ?? onNewTerminal)
-    : (onNewTerminal ?? onToggleProjectTerminal);
   const ariaLabel = showUsage || session?.harness === "pi"
     ? "Provider usage"
-    : showTerminals || showTerminalButton
+    : showTerminals
       ? "Terminals"
       : session
         ? "Session"
@@ -153,7 +135,7 @@ export function UsageFooter({
           ) : null
         }
       />
-      {showTerminals || showTerminalButton || pressureSlot ? (
+      {showTerminals || pressureSlot ? (
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {pressureSlot ? (
             <span
@@ -168,24 +150,6 @@ export function UsageFooter({
               onToggle={onToggleTerminal}
               inset={inset}
             />
-          ) : showTerminalButton ? (
-            <button
-              type="button"
-              className={`inline-flex h-5 shrink-0 items-center gap-1.5 whitespace-nowrap hover:bg-content/10 ${
-                inset ? "rounded-full px-2" : "rounded-md px-1.5"
-              } ${
-                projectTerminalOpen
-                  ? "text-accent"
-                  : "text-content/40 hover:text-content"
-              }`}
-              aria-label={terminalLabel}
-              aria-pressed={projectTerminalOpen}
-              title={terminalLabel}
-              onClick={onTerminalClick}
-            >
-              <Terminal className="size-3.5" strokeWidth={1.75} aria-hidden />
-              <span>Terminal</span>
-            </button>
           ) : null}
         </div>
       ) : null}

@@ -242,25 +242,6 @@ import {
 } from "./model/releaseNotes";
 import { mergeOrderedSubset, orderByIds } from "../shared/lib/reorder";
 import {
-  addTerminalToDock,
-  applyDockGridStyle,
-  closeTerminalInDock,
-  createProjectTerminal,
-  findProjectTerminal,
-  focusedDockTerminalId,
-  isVerticalDock,
-  mapProjectTerminal,
-  nextDockTerminalTitle,
-  patchProjectTerminals,
-  reorderDockTerminals,
-  selectDockTerminal,
-  withDockOpen,
-  withDockSide,
-  withDockSize,
-  type DockSide,
-  type ProjectTerminalDock as ProjectTerminal,
-} from "../features/projects/model/projectTerminal";
-import {
   applyGroupedReorder,
   insertTabBesideActive,
   removeTabFromGroup,
@@ -597,7 +578,6 @@ import {
 import { PaneTree } from "../features/workspace/ui/PaneTree";
 import { SessionPane } from "../features/sessions/ui/SessionPane";
 import { SessionSurface } from "../features/sessions/ui/SessionSurface";
-import { ProjectTerminalDock } from "../features/terminal/ui/ProjectTerminalDock";
 import { lazySurface } from "../shared/ui/lazySurface";
 import { preloadNavigationWhenIdle } from "./model/preloadNavigation";
 import { requestTranscriptJump } from "../features/sessions/model/transcriptJump";
@@ -1011,16 +991,6 @@ function Workspace({
   const [tabs, setTabs] = useState<WorkspaceTab[]>(
     () => windowTransfer?.tabs ?? resumed?.tabs ?? [seed.tab],
   );
-  const [projectTerminals, setProjectTerminals] = useState<ProjectTerminal[]>(
-    () => windowTransfer?.projectTerminals ?? resumed?.projectTerminals ?? [],
-  );
-  /** Dock side a brand-new project's terminal starts with, persisted in the workspace snapshot. */
-  const [lastDockSide, setLastDockSide] = useState<DockSide | null>(
-    () => resumed?.lastDockSide ?? null,
-  );
-  const lastDockSideRef = useRef(lastDockSide);
-  lastDockSideRef.current = lastDockSide;
-  const [projectTerminalFocused, setProjectTerminalFocused] = useState(false);
   const [activeTabId, setActiveTabIdState] = useState(
     () => windowTransfer?.activeTabId ?? resumed?.activeTabId ?? seed.tab.id,
   );
@@ -1069,8 +1039,6 @@ function Workspace({
     loadSessionSidebarOpen,
   );
   const tabCloseScope = "project" as const;
-  const currentProjectDock = findProjectTerminal(projectTerminals, projectCwd);
-  const dockVisible = !!currentProjectDock?.open;
   const [filesSearchOpen, setFilesSearchOpen] = useState(false);
   const [searchFocusToken, setSearchFocusToken] = useState(0);
   const [searchViewOpen, setSearchViewOpen] = useState(false);
@@ -1310,10 +1278,6 @@ function Workspace({
   tabsRef.current = tabs;
   const dirtyFilesRef = useRef(dirtyFiles);
   dirtyFilesRef.current = dirtyFiles;
-  const projectTerminalsRef = useRef(projectTerminals);
-  projectTerminalsRef.current = projectTerminals;
-  const projectTerminalFocusedRef = useRef(projectTerminalFocused);
-  projectTerminalFocusedRef.current = projectTerminalFocused;
   const activeTabIdRef = useRef(activeTabId);
   activeTabIdRef.current = activeTabId;
   useLayoutEffect(() => commitTabSwitch(activeTabId), [activeTabId]);
@@ -1625,14 +1589,8 @@ function Workspace({
         projectCwdRef.current,
         readProjectReturnMemory(),
         "unload",
-        projectTerminalsRef.current,
-        lastDockSideRef.current ?? undefined,
       ).finally(() => {
-        void reapWindowRuntime(
-          sessionsRef.current,
-          tabsRef.current,
-          projectTerminalsRef.current,
-        );
+        void reapWindowRuntime(sessionsRef.current, tabsRef.current);
       });
     };
     window.addEventListener("pagehide", reap);
@@ -1734,7 +1692,6 @@ function Workspace({
       setSessions(result.sessions);
       setTabs(result.tabs);
       setActiveTabId(result.activeTabId);
-      setProjectTerminalFocused(false);
       setComposerFocused(true);
     };
 
@@ -1939,26 +1896,18 @@ function Workspace({
   }, [active?.id, providerSignInRequest]);
   const runningTerminals = useMemo(() => {
     const files: FilePaneTab[] = [];
-    const dock = findProjectTerminal(projectTerminals, projectCwd);
-    if (dock) files.push(...dock.pane.files);
     for (const tab of tabs) {
       for (const pane of tab.terminalPanes ?? []) {
         files.push(...pane.files);
       }
     }
     return listRunningTerminals(files);
-  }, [projectCwd, projectTerminals, tabs]);
+  }, [tabs]);
   const runningTerminalOpen = useMemo(() => {
     const ids = new Set(runningTerminals.map((terminal) => terminal.id));
-    if (
-      currentProjectDock?.open &&
-      currentProjectDock.pane.files.some((file) => ids.has(file.id))
-    ) {
-      return true;
-    }
     const focused = activeTab ? focusedFileTab(activeTab) : undefined;
     return !!focused && ids.has(focused.id);
-  }, [activeTab, currentProjectDock, runningTerminals]);
+  }, [activeTab, runningTerminals]);
 
   const nextApprovalSessionIds = useMemo(() => {
     const ids = new Set<string>();
@@ -2041,7 +1990,6 @@ function Workspace({
           syncDockBadge(sessionsRef.current);
           if (
             document.activeElement === document.body &&
-            !projectTerminalFocusedRef.current &&
             !searchViewOpenRef.current &&
             !inboxViewOpenRef.current &&
             !notesViewOpenRef.current &&
@@ -2091,10 +2039,8 @@ function Workspace({
       () => tabsRef.current,
       () => activeTabIdRef.current,
       () => projectCwdRef.current,
-      () => projectTerminalsRef.current,
       readProjectReturnMemory,
       flushHarnessEvents,
-      () => lastDockSideRef.current,
       keepWorkspaceTab,
     );
     void getCurrentWindow()
@@ -2121,8 +2067,6 @@ function Workspace({
           projectCwdRef.current,
           readProjectReturnMemory(),
           "unload",
-          projectTerminalsRef.current,
-          lastDockSideRef.current ?? undefined,
           keepWorkspaceTab,
         ).finally(() => {
           void (toTray ? hideCurrentWindow() : closeCurrentWindow());
@@ -2333,8 +2277,6 @@ function Workspace({
         sessions,
         activeTabId,
       }),
-      projectTerminals,
-      lastDockSide ?? undefined,
       keepWorkspaceTab,
     );
     const key = workspaceSnapshotKey(snapshot);
@@ -2349,8 +2291,6 @@ function Workspace({
     sessions,
     activeTabId,
     projectCwd,
-    projectTerminals,
-    lastDockSide,
     windowTransfer,
     keepWorkspaceTab,
     projectWorktree?.path,
@@ -2800,49 +2740,11 @@ function Workspace({
     [activeTab, projectCwd, sessionDefaults?.cwd, sessionDefaults?.runtimeMode],
   );
 
-  const focusProjectTerminal = useCallback(() => {
-    setProjectTerminalFocused(true);
-    setComposerFocused(false);
-  }, []);
-
-  const openProjectTerminal = useCallback(
-    (cwd: string) => {
-      const workdir = cwd || projectCwdRef.current;
-      const projectPath = projectCwdRef.current;
-      if (!isLocalProject(projectPath)) return false;
-      setProjectTerminals((prev) => {
-        const existing = findProjectTerminal(prev, projectPath);
-        const file = newTerminalFile(
-          workdir,
-          existing ? nextDockTerminalTitle(existing, workdir) : undefined,
-          projectPath,
-        );
-        if (!existing) {
-          return [
-            ...prev,
-            createProjectTerminal(
-              projectPath,
-              file,
-              lastDockSideRef.current ?? "bottom",
-            ),
-          ];
-        }
-        return mapProjectTerminal(prev, projectPath, (dock) =>
-          addTerminalToDock(dock, file),
-        );
-      });
-      focusProjectTerminal();
-      return true;
-    },
-    [focusProjectTerminal],
-  );
-
   const onOpenTerminal = useCallback(
     (cwd: string, asWorkspaceTab = false, occupySessionId?: string) => {
       const workdir = cwd || terminalCwd;
       if (!isLocalProject(projectCwdRef.current) || !isLocalProject(workdir))
         return;
-      if (openProjectTerminal(workdir)) return;
 
       if (asWorkspaceTab || !activeTab) {
         const file = newTerminalFile(workdir, undefined, sidebarCwd);
@@ -2880,11 +2782,12 @@ function Workspace({
       );
       setComposerFocused(false);
     },
-    [terminalCwd, activeTab, appendTab, openProjectTerminal, sidebarCwd],
+    [terminalCwd, activeTab, appendTab, sidebarCwd],
   );
 
+  /** New terminals open as their own tab in the title bar. */
   const onNewTerminal = useCallback(() => {
-    onOpenTerminal(terminalCwd);
+    onOpenTerminal(terminalCwd, true);
   }, [terminalCwd, onOpenTerminal]);
 
   const onNewTerminalInSession = useCallback(
@@ -2902,128 +2805,8 @@ function Workspace({
     [onOpenTerminal, projectCwd],
   );
 
-  const onToggleProjectTerminal = useCallback(() => {
-    if (!isLocalProject(projectCwd)) return;
-    const dock = findProjectTerminal(projectTerminalsRef.current, projectCwd);
-    if (!dock) {
-      openProjectTerminal(terminalCwd);
-      return;
-    }
-    const nextOpen = !dock.open;
-    setProjectTerminals((prev) =>
-      mapProjectTerminal(prev, projectCwd, (entry) =>
-        withDockOpen(entry, nextOpen),
-      ),
-    );
-    if (nextOpen) focusProjectTerminal();
-    else setProjectTerminalFocused(false);
-  }, [
-    terminalCwd,
-    focusProjectTerminal,
-    openProjectTerminal,
-    projectCwd,
-  ]);
-
-  const onHideProjectTerminal = useCallback(() => {
-    setProjectTerminals((prev) =>
-      mapProjectTerminal(prev, projectCwdRef.current, (dock) =>
-        withDockOpen(dock, false),
-      ),
-    );
-    setProjectTerminalFocused(false);
-  }, []);
-
-  const onProjectTerminalSide = useCallback((side: DockSide) => {
-    setLastDockSide(side);
-    setProjectTerminals((prev) =>
-      mapProjectTerminal(prev, projectCwdRef.current, (dock) =>
-        withDockSide(dock, side, {
-          width: window.innerWidth,
-          height: window.innerHeight,
-        }),
-      ),
-    );
-  }, []);
-
-  const onProjectTerminalSize = useCallback((size: number) => {
-    setProjectTerminals((prev) =>
-      mapProjectTerminal(prev, projectCwdRef.current, (dock) =>
-        withDockSize(dock, size, {
-          width: window.innerWidth,
-          height: window.innerHeight,
-        }),
-      ),
-    );
-  }, []);
-
-  const onSelectProjectTerminal = useCallback(
-    (fileId: string) => {
-      setProjectTerminals((prev) =>
-        mapProjectTerminal(prev, projectCwdRef.current, (dock) =>
-          selectDockTerminal(dock, fileId),
-        ),
-      );
-      focusProjectTerminal();
-    },
-    [focusProjectTerminal],
-  );
-
-  const onReorderProjectTerminals = useCallback((ids: string[]) => {
-    setProjectTerminals((prev) =>
-      mapProjectTerminal(prev, projectCwdRef.current, (dock) =>
-        reorderDockTerminals(dock, orderByIds(dock.pane.files, ids)),
-      ),
-    );
-  }, []);
-
-  const onCloseProjectTerminal = useCallback((fileId: string) => {
-    const dock = findProjectTerminal(
-      projectTerminalsRef.current,
-      projectCwdRef.current,
-    );
-    const file = dock?.pane.files.find((entry) => entry.id === fileId);
-    if (!file) return;
-    const finishClose = () => {
-      setProjectTerminals((prev) =>
-        mapProjectTerminal(prev, projectCwdRef.current, (entry) =>
-          closeTerminalInDock(entry, fileId),
-        ),
-      );
-    };
-    void confirmCloseTerminal(file).then((ok) => ok && finishClose());
-  }, []);
-
-  const onCloseOtherProjectTerminals = useCallback((fileId: string) => {
-    const projectPath = projectCwdRef.current;
-    const dock = findProjectTerminal(projectTerminalsRef.current, projectPath);
-    if (!dock?.pane.files.some((file) => file.id === fileId)) return;
-    const closingFiles = dock.pane.files.filter((file) => file.id !== fileId);
-    if (closingFiles.length === 0) return;
-    const closingIds = new Set(closingFiles.map((file) => file.id));
-
-    const finishClose = () => {
-      setProjectTerminals((prev) =>
-        mapProjectTerminal(prev, projectPath, (entry) => {
-          if (!entry.pane.files.some((file) => file.id === fileId)) {
-            return entry;
-          }
-          const files = entry.pane.files.filter(
-            (file) => !closingIds.has(file.id),
-          );
-          return {
-            ...entry,
-            pane: { ...entry.pane, files, activeFileId: fileId },
-          };
-        }),
-      );
-    };
-
-    void confirmCloseTerminals(closingFiles).then((ok) => ok && finishClose());
-  }, []);
-
   const onTerminalMetaChange = useCallback(
     (fileId: string, patch: TerminalMetaPatch) => {
-      setProjectTerminals((prev) => patchProjectTerminals(prev, fileId, patch));
       setTabs((prev) =>
         prev.map((tab) => updateTerminalTab(tab, fileId, patch)),
       );
@@ -3033,27 +2816,6 @@ function Workspace({
 
   const onToggleRunningTerminal = useCallback(
     (fileId: string) => {
-      const dock = projectTerminalsRef.current.find((entry) =>
-        entry.pane.files.some((file) => file.id === fileId),
-      );
-      if (dock) {
-        if (dock.open) {
-          setProjectTerminals((prev) =>
-            mapProjectTerminal(prev, dock.projectPath, (entry) =>
-              withDockOpen(entry, false),
-            ),
-          );
-          setProjectTerminalFocused(false);
-          return;
-        }
-        setProjectTerminals((prev) =>
-          mapProjectTerminal(prev, dock.projectPath, (entry) =>
-            withDockOpen(selectDockTerminal(entry, fileId), true),
-          ),
-        );
-        focusProjectTerminal();
-        return;
-      }
       for (const tab of tabsRef.current) {
         for (const pane of tab.terminalPanes ?? []) {
           if (!pane.files.some((file) => file.id === fileId)) continue;
@@ -3063,7 +2825,6 @@ function Workspace({
             pane.activeFileId === fileId;
           if (showing) {
             setComposerFocused(true);
-            setProjectTerminalFocused(false);
             return;
           }
           setActiveTabId(tab.id);
@@ -3081,13 +2842,12 @@ function Workspace({
               );
             }),
           );
-          setProjectTerminalFocused(false);
           setComposerFocused(false);
           return;
         }
       }
     },
-    [focusProjectTerminal],
+    [],
   );
 
   const onNewTerminalTab = useCallback(() => {
@@ -3753,9 +3513,6 @@ function Workspace({
 
   const onClosePane = useCallback(
     (sessionId?: string) => {
-      // The project terminal is shared by every workspace tab in the project,
-      // so pane and title-bar close buttons stay scoped to workspace tabs and
-      // panes. ⌘W / Ctrl+W goes through onCloseFocused to reach the dock.
       if (!activeTab) return;
       const focusedSurface = findSurfacePane(activeTab, activeTab.focusedId);
       if (sessionId === undefined && focusedSurface) {
@@ -3814,31 +3571,8 @@ function Workspace({
     ],
   );
 
-  /** The dock terminal that ⌘T / ⌘W act on while the keyboard is in the dock. */
-  const focusedDockTerminal = useCallback(() => {
-    // Require DOM focus as well as the dock flag: the flag outlives clicks on
-    // chrome that does not clear it, and the shortcuts must follow the keyboard.
-    const dockFocused =
-      projectTerminalFocusedRef.current &&
-      Boolean(document.activeElement?.closest("[data-project-terminal-dock]"));
-    return focusedDockTerminalId(
-      findProjectTerminal(projectTerminalsRef.current, projectCwdRef.current),
-      dockFocused,
-    );
-  }, []);
-
-  /** ⌘T / Ctrl+T: add a dock terminal while the dock has focus, else a tab. */
-  const onNewFocused = useCallback(() => {
-    if (focusedDockTerminal()) onNewTerminal();
-    else onNew();
-  }, [focusedDockTerminal, onNew, onNewTerminal]);
-
-  /** ⌘W / Ctrl+W: close the focused dock terminal, else the focused pane. */
-  const onCloseFocused = useCallback(() => {
-    const fileId = focusedDockTerminal();
-    if (fileId) onCloseProjectTerminal(fileId);
-    else onClosePane();
-  }, [focusedDockTerminal, onCloseProjectTerminal, onClosePane]);
+  /** ⌘W / Ctrl+W: close the focused pane. */
+  const onCloseFocused = useCallback(() => onClosePane(), [onClosePane]);
 
   const onCloseTitleTab = useCallback(
     (id: string) => {
@@ -3933,7 +3667,6 @@ function Workspace({
           ?.focusedId !== paneId
       )
         workspaceNavigation.cancel();
-      setProjectTerminalFocused(false);
       if (inboxAskPortal?.sessionId === paneId) {
         setComposerFocused(true);
         return;
@@ -4136,7 +3869,6 @@ function Workspace({
 
       tabsRef.current = result.tabs;
       setTabs(result.tabs);
-      setProjectTerminalFocused(false);
       activateTab(result.activeTabId, result.focusedId);
     },
     [activateTab],
@@ -4627,7 +4359,6 @@ function Workspace({
       setSessions(result.sessions);
       setTabs(result.tabs);
       setActiveTabId(result.activeTabId);
-      setProjectTerminalFocused(false);
       setComposerFocused(true);
     },
     [ensureOpenSession, tabCloseScope],
@@ -4662,7 +4393,6 @@ function Workspace({
       setSessions(result.sessions);
       setTabs(result.tabs);
       setActiveTabId(result.activeTabId);
-      setProjectTerminalFocused(false);
       setComposerFocused(
         result.sessions.some((session) => session.id === result.focusedId),
       );
@@ -4711,7 +4441,6 @@ function Workspace({
   const checkOpenWorktreeFiles = useCallback((path: string) => {
     assertWorktreeFilesClosed(path, [
       ...filesInWorkspaceTabs(tabsRef.current),
-      ...projectTerminalsRef.current.flatMap((dock) => dock.pane.files),
     ]);
   }, []);
 
@@ -5121,7 +4850,6 @@ function Workspace({
           activeTabId: activeTabIdRef.current,
           tabs: tabsRef.current,
           sessions: sessionsRef.current,
-          projectTerminalFocused: projectTerminalFocusedRef.current,
           surfaceOpen: Boolean(
             searchViewOpenRef.current ||
             inboxViewOpenRef.current ||
@@ -5869,9 +5597,6 @@ function Workspace({
         }
         return updated;
       });
-      setProjectTerminals((prev) =>
-        prev.filter((dock) => !sameProjectPath(dock.projectPath, normalized)),
-      );
 
       if (wasCurrent) {
         const next = remaining.find((item) => looksLikeProject(item.path));
@@ -5959,13 +5684,6 @@ function Workspace({
         projectCwdRef.current = to;
         setProjectCwd(to);
       }
-      const nextDocks = projectTerminalsRef.current.map((dock) =>
-        sameProjectPath(dock.projectPath, from)
-          ? { ...dock, projectPath: to }
-          : dock,
-      );
-      projectTerminalsRef.current = nextDocks;
-      setProjectTerminals(nextDocks);
       rebaseProjectData(from, to);
       setSidebarTabSelection((current) =>
         sameProjectPath(current.project, from)
@@ -6047,7 +5765,6 @@ function Workspace({
           });
           if (target?.paneId) activateTab(target.tabId, target.paneId);
           else if (target) setActiveTabId(target.tabId);
-          setProjectTerminalFocused(false);
           setComposerFocused(false);
           if (navigation) {
             editorNavigationToken.current += 1;
@@ -8150,7 +7867,6 @@ function Workspace({
         setActiveTabId(nextTab.id);
       }
 
-      setProjectTerminalFocused(false);
       setComposerFocused(focusComposer);
     },
     [appendTab],
@@ -8998,7 +8714,6 @@ function Workspace({
           activeTabIdRef.current,
           tabsRef.current,
           sessionsRef.current,
-          projectTerminalFocusedRef.current,
         );
       };
       const target = event.target instanceof Element ? event.target : null;
@@ -10472,10 +10187,6 @@ function Workspace({
     if (sidebarTab === "inbox") setSidebarTab("sessions");
   }, [sidebarTab]);
 
-  useEffect(() => {
-    if (!dockVisible) setProjectTerminalFocused(false);
-  }, [dockVisible]);
-
   const openFilePaths = useMemo(() => {
     const paths: string[] = [];
     const seen = new Set<string>();
@@ -10757,7 +10468,7 @@ function Workspace({
   }, [onCloseAllDisplayedTabs]);
 
   const actions = useRef({
-    onNewFocused,
+    onNewFocused: onNew,
     onArchiveFocusedSession,
     onCloseOtherTabs: onCloseOtherVisibleTabs,
     onCloseAllTabs: onCloseAllVisibleTabs,
@@ -10781,14 +10492,13 @@ function Workspace({
     pickProject,
     onNewTerminal,
     onNewTerminalTab,
-    onToggleProjectTerminal,
     onNavigateSessionList,
     onNavigateProjectList,
     openSettings,
     onOpenApprovalSession,
   });
   actions.current = {
-    onNewFocused,
+    onNewFocused: onNew,
     onArchiveFocusedSession,
     onCloseOtherTabs: onCloseOtherVisibleTabs,
     onCloseAllTabs: onCloseAllVisibleTabs,
@@ -10812,7 +10522,6 @@ function Workspace({
     pickProject,
     onNewTerminal,
     onNewTerminalTab,
-    onToggleProjectTerminal,
     onNavigateSessionList,
     onNavigateProjectList,
     openSettings,
@@ -10971,8 +10680,6 @@ function Workspace({
         else if (cmd === "new-terminal") run("new-terminal", a.onNewTerminal);
         else if (cmd === "new-terminal-tab")
           run("new-terminal-tab", a.onNewTerminalTab);
-        else if (cmd === "toggle-terminal")
-          run("toggle-terminal", a.onToggleProjectTerminal);
         else if (cmd === "prev-session")
           run("prev-session", () => a.onNavigateSessionList(-1));
         else if (cmd === "next-session")
@@ -11077,9 +10784,6 @@ function Workspace({
       listen("new_terminal_tab", () =>
         run("new-terminal-tab", actions.current.onNewTerminalTab),
       ),
-      listen("toggle_terminal", () =>
-        run("toggle-terminal", actions.current.onToggleProjectTerminal),
-      ),
       listen("focus_left", () =>
         run("focus-left", () => actions.current.onFocusDir("left")),
       ),
@@ -11153,137 +10857,6 @@ function Workspace({
       void Promise.all(unlisten).then((fns) => fns.forEach((fn) => fn()));
     };
   }, [run]);
-
-  const dockGridRef = useRef<HTMLDivElement>(null);
-  const dockDragSize = useRef<number | null>(null);
-  const paintDockSize = useCallback((size: number) => {
-    const dock = findProjectTerminal(
-      projectTerminalsRef.current,
-      projectCwdRef.current,
-    );
-    const el = dockGridRef.current;
-    if (!dock || !el) return;
-    dockDragSize.current = size;
-    applyDockGridStyle(el, dock.side, size);
-  }, []);
-  const commitDockSize = useCallback(
-    (size: number) => {
-      dockDragSize.current = null;
-      onProjectTerminalSize(size);
-    },
-    [onProjectTerminalSize],
-  );
-  const dockWasOpen = useRef<{ path: string; open: boolean } | null>(null);
-  const dockAnimation = useRef<{ key: string; stop: () => void } | null>(
-    null,
-  );
-  // The project whose dock stays rendered while it slides shut.
-  const [dockClosing, setDockClosing] = useState<string | null>(null);
-  const dockClosingShown =
-    dockClosing != null &&
-    !!currentProjectDock &&
-    !currentProjectDock.open &&
-    sameProjectPath(dockClosing, projectCwd);
-  useLayoutEffect(() => {
-    if (dockDragSize.current != null) return;
-    const el = dockGridRef.current;
-    if (!el) return;
-    const dock = currentProjectDock;
-    const open = dockVisible && !!dock;
-    const side = dock && (open || dockClosingShown) ? dock.side : null;
-    const size = dock?.size ?? 0;
-    // Only a dock opening or closing in place slides; a project switch
-    // shows or hides it at once.
-    const previous = dockWasOpen.current;
-    const inPlace = !!previous && sameProjectPath(previous.path, projectCwd);
-    dockWasOpen.current = { path: projectCwd, open };
-    const key = side ? `${open ? "open" : "close"}:${side}:${size}` : "";
-    // Unrelated dock updates, like a terminal retitling itself, leave a
-    // running slide alone.
-    if (inPlace && dockAnimation.current?.key === key) return;
-    const reduceMotion = window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    const animates = !reduceMotion && typeof el.animate === "function";
-    // Render the dock once more so it can slide out; the grid keeps its
-    // track until then.
-    if (
-      animates &&
-      inPlace &&
-      previous.open &&
-      !open &&
-      dock
-    ) {
-      setDockClosing(projectCwd);
-      return;
-    }
-    const host = el.querySelector<HTMLElement>(":scope > [data-dock-shown]");
-    const vertical = side ? isVerticalDock(side) : true;
-    // A reversal mid-slide starts from wherever the track currently is.
-    const current = host
-      ? vertical
-        ? host.getBoundingClientRect().height
-        : host.getBoundingClientRect().width
-      : 0;
-    const reversing = !!dockAnimation.current;
-    dockAnimation.current?.stop();
-    dockAnimation.current = null;
-    applyDockGridStyle(el, side, size);
-    const opening = open && inPlace && (!previous.open || reversing);
-    const closing = !open && !!side;
-    if (!side || !animates || !(opening || closing)) return;
-    const section = host?.firstElementChild;
-    if (!host || !(section instanceof HTMLElement)) return;
-    // The terminal keeps its full size and rides the moving edge, so it fits
-    // once instead of on every frame.
-    const property = vertical ? "gridTemplateRows" : "gridTemplateColumns";
-    const leading = side === "top" || side === "left";
-    host.style.display = "flex";
-    host.style.flexDirection = vertical ? "column" : "row";
-    host.style.justifyContent = leading ? "flex-end" : "flex-start";
-    section.style.flexShrink = "0";
-    if (vertical) section.style.height = `${size}px`;
-    else section.style.width = `${size}px`;
-    const track = (px: number) =>
-      leading ? `${px}px minmax(0, 1fr)` : `minmax(0, 1fr) ${px}px`;
-    const from = reversing ? current : opening ? 0 : size;
-    const endTransition = beginLayoutTransition();
-    const animation = el.animate(
-      [{ [property]: track(from) }, { [property]: track(opening ? size : 0) }],
-      {
-        duration: opening ? 240 : 200,
-        easing: "cubic-bezier(0.32, 0.72, 0, 1)",
-        fill: "forwards",
-      },
-    );
-    // Mounting the terminal can hold up the next frame; the slide starts
-    // once that frame is out, not partway through.
-    animation.pause();
-    const start = requestAnimationFrame(() => animation.play());
-    const stop = () => {
-      cancelAnimationFrame(start);
-      animation.onfinish = null;
-      animation.cancel();
-      host.style.display = "";
-      host.style.flexDirection = "";
-      host.style.justifyContent = "";
-      section.style.flexShrink = "";
-      section.style.height = "";
-      section.style.width = "";
-      endTransition();
-      if (dockAnimation.current?.stop === stop) dockAnimation.current = null;
-      if (closing) setDockClosing(null);
-    };
-    // A closed dock holds its last frame until it is no longer rendered.
-    animation.onfinish = opening ? stop : () => setDockClosing(null);
-    dockAnimation.current = { key, stop };
-  }, [
-    currentProjectDock,
-    dockVisible,
-    dockClosingShown,
-    projectCwd,
-  ]);
-  useEffect(() => () => dockAnimation.current?.stop(), []);
 
   const lastRemoteSnapshot = useRef(new Map<string, HostSession>());
   const onRemoteSnapshot = useCallback(
@@ -11698,14 +11271,6 @@ function Workspace({
         terminals={runningTerminals}
         terminalOpen={runningTerminalOpen}
         onToggleTerminal={onToggleRunningTerminal}
-        onNewTerminal={isLocalProject(projectCwd) ? onNewTerminal : undefined}
-        onToggleProjectTerminal={
-          isLocalProject(projectCwd) ? onToggleProjectTerminal : undefined
-        }
-        projectTerminalActive={
-          !!currentProjectDock && currentProjectDock.pane.files.length > 0
-        }
-        projectTerminalOpen={!!currentProjectDock?.open}
         inset
       />
     );
@@ -11755,7 +11320,6 @@ function Workspace({
                       <MenuBar
                         onNew={onNew}
                         onNewTerminal={onNewTerminal}
-                        onToggleTerminal={onToggleProjectTerminal}
                         onGoToFile={onGoToFile}
                         onToggleSidebar={onToggleSidebar}
                         onToggleSessionSidebar={
@@ -11795,54 +11359,8 @@ function Workspace({
                     <div className="flex min-h-0 min-w-0 flex-1">
                       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                         <main className="relative flex min-h-0 min-w-0 flex-1">
-                          <div
-                            ref={dockGridRef}
-                            className="grid h-full min-h-0 min-w-0 flex-1"
-                          >
-                            {projectTerminals.map((dock) => {
-                              const show =
-                                (dock.open || dockClosingShown) &&
-                                sameProjectPath(dock.projectPath, projectCwd);
-                              return (
-                                <div
-                                  key={dock.projectPath}
-                                  className={
-                                    show
-                                      ? "h-full min-h-0 min-w-0 w-full overflow-hidden"
-                                      : "hidden"
-                                  }
-                                  style={
-                                    show ? { gridArea: "dock" } : undefined
-                                  }
-                                  aria-hidden={!show}
-                                  data-dock-shown={show ? "" : undefined}
-                                >
-                                  <ProjectTerminalDock
-                                    dock={dock}
-                                    focused={show && projectTerminalFocused}
-                                    onFocus={focusProjectTerminal}
-                                    onHide={onHideProjectTerminal}
-                                    onSideChange={onProjectTerminalSide}
-                                    onSizePaint={paintDockSize}
-                                    onSizeCommit={commitDockSize}
-                                    onAddTerminal={onNewTerminal}
-                                    onSelectTerminal={onSelectProjectTerminal}
-                                    onCloseTerminal={onCloseProjectTerminal}
-                                    onCloseOtherTerminals={
-                                      onCloseOtherProjectTerminals
-                                    }
-                                    onReorderTerminals={
-                                      onReorderProjectTerminals
-                                    }
-                                    onTerminalMetaChange={onTerminalMetaChange}
-                                  />
-                                </div>
-                              );
-                            })}
-                            <div
-                              className="relative flex min-h-0 min-w-0 flex-row"
-                              style={{ gridArea: "main" }}
-                            >
+                          <div className="flex h-full min-h-0 min-w-0 flex-1">
+                            <div className="relative flex min-h-0 min-w-0 flex-1 flex-row">
                               <div className="relative min-h-0 min-w-0 flex-1">
                                 {tabs
                                   .filter((tab) => mountedTabIds.has(tab.id))
@@ -11875,8 +11393,7 @@ function Workspace({
                                         focusedId={
                                           tab.id === activeTabId &&
                                           !inboxViewOpen &&
-                                          !tab.diffFocused &&
-                                          !projectTerminalFocused
+                                          !tab.diffFocused
                                             ? tab.focusedId
                                             : ""
                                         }
@@ -11885,10 +11402,7 @@ function Workspace({
                                             ? active?.id
                                             : undefined
                                         }
-                                        composerFocused={
-                                          composerFocused &&
-                                          !projectTerminalFocused
-                                        }
+                                        composerFocused={composerFocused}
                                         composerFocusToken={composerFocusToken}
                                         onSelectFile={onSelectFileSurface}
                                         onCloseFile={onCloseFile}
