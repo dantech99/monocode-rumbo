@@ -3686,6 +3686,36 @@ function Workspace({
     [inboxAskPortal],
   );
 
+  /** Top-bar file-tab mode: focus, reuse the preview tab, or insert a new tab. */
+  const openFileInWorkspaceTab = useCallback(
+    (file: FilePaneTab, projectCwd: string, pin: boolean) => {
+      // Built once: the updater may run twice in StrictMode.
+      const created = newEditorWorkspaceTab(
+        pin ? file : { ...file, preview: true },
+      );
+      let target: { tabId: string; paneId?: string } | undefined;
+      // Select inside the updater, not from `tabsRef`: two opens resuming
+      // before a render would otherwise both miss the preview and append
+      // twice. flushSync runs the updater now so `target` is set below.
+      flushSync(() => {
+        setTabs((prev) => {
+          const result = openWorkspaceFile(
+            prev,
+            file,
+            created,
+            (tabs, tab) => insertBesideActive(tabs, tab, projectCwd),
+            pin,
+          );
+          target = result;
+          return result.tabs;
+        });
+      });
+      if (target?.paneId) activateTab(target.tabId, target.paneId);
+      else if (target) setActiveTabId(target.tabId);
+    },
+    [activateTab, insertBesideActive],
+  );
+
   const onOpenDiff = useCallback(
     (
       path?: string,
@@ -3706,6 +3736,16 @@ function Workspace({
             : ((await resolveOpenablePath(diffCwd, path)) ?? path)
           : undefined;
         if (resolved) rememberOpenedFile(diffCwd, resolved);
+        if (!session && resolved && loadDiffViewer() !== "unified") {
+          openFileInWorkspaceTab(
+            newFileTab(resolved, diffCwd, true, changeKind, diffProjectCwd),
+            diffProjectCwd ?? diffCwd,
+            pin,
+          );
+          setSidebarTab("changes", diffProjectCwd);
+          setComposerFocused(false);
+          return;
+        }
         setTabs((prev) =>
           prev.map((tab) => {
             if (tab.id !== activeTabId) return tab;
@@ -3740,7 +3780,7 @@ function Workspace({
         setComposerFocused(false);
       })();
     },
-    [activeTabId],
+    [activeTabId, openFileInWorkspaceTab],
   );
 
   const onOpenWorkingTreeDiff = useCallback(
@@ -5742,29 +5782,7 @@ function Workspace({
         );
         const pin = !!options?.pin;
         if (loadFileTabMode() === "workspace") {
-          // Built once: the updater may run twice in StrictMode.
-          const created = newEditorWorkspaceTab(
-            pin ? file : { ...file, preview: true },
-          );
-          let target: { tabId: string; paneId?: string } | undefined;
-          // Select inside the updater, not from `tabsRef`: two opens resuming
-          // before a render would otherwise both miss the preview and append
-          // twice. flushSync runs the updater now so `target` is set below.
-          flushSync(() => {
-            setTabs((prev) => {
-              const result = openWorkspaceFile(
-                prev,
-                file,
-                created,
-                (tabs, tab) => insertBesideActive(tabs, tab, fileProjectCwd),
-                pin,
-              );
-              target = result;
-              return result.tabs;
-            });
-          });
-          if (target?.paneId) activateTab(target.tabId, target.paneId);
-          else if (target) setActiveTabId(target.tabId);
+          openFileInWorkspaceTab(file, fileProjectCwd, pin);
           setComposerFocused(false);
           if (navigation) {
             editorNavigationToken.current += 1;
@@ -5799,7 +5817,7 @@ function Workspace({
         setComposerFocused(false);
       })();
     },
-    [activateTab, insertBesideActive],
+    [openFileInWorkspaceTab],
   );
 
   const onOpenPlan = useCallback(
