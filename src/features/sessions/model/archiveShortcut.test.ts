@@ -29,7 +29,6 @@ function fixture() {
     activeTabId: "tab",
     tabs: [{ id: "tab", focusedId: "session", diffFocused: false }],
     sessions: [{ id: "session" }, { id: "other" }],
-    projectTerminalFocused: false,
     surfaceOpen: false,
   };
   const event = {
@@ -82,12 +81,11 @@ describe("archive shortcut routing", () => {
     },
   );
 
-  it.each(["diff", "dock", "surface", "missing tab", "already handled"])(
+  it.each(["diff", "surface", "missing tab", "already handled"])(
     "preserves the key when blocked by %s",
     (reason) => {
       const f = fixture();
       if (reason === "diff") f.context.tabs[0].diffFocused = true;
-      if (reason === "dock") f.context.projectTerminalFocused = true;
       if (reason === "surface") f.context.surfaceOpen = true;
       if (reason === "missing tab") f.context.activeTabId = "missing";
       if (reason === "already handled") f.event.defaultPrevented = true;

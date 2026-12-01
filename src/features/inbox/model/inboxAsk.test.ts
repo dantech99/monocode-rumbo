@@ -145,7 +145,6 @@ describe("inbox sessions", () => {
       sessions: [project, session],
       activeTabId: askTab.id,
       projectCwd: project.cwd,
-      projectTerminals: [],
       projectReturnTargets: [{ projectPath: project.cwd, tabId: askTab.id }],
     };
     const parsed = parseWorkspaceSnapshot(legacy)!;

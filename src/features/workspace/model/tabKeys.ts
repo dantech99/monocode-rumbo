@@ -48,7 +48,6 @@ export type TabCommand =
   | "split-down"
   | "new-terminal"
   | "new-terminal-tab"
-  | "toggle-terminal"
   | "prev-session"
   | "next-session"
   | "prev-session-in-tab"
@@ -103,7 +102,6 @@ export function tabCommand(e: KeyboardEvent): TabCommand | null {
   if (e.key === "ArrowDown") return "next-session-in-tab";
   if (key === "w") return "close";
   if (key === "d") return "split-right";
-  if (key === "j") return "toggle-terminal";
   if (e.key === "[" || e.code === "BracketLeft") return "back";
   if (e.key === "]" || e.code === "BracketRight") return "forward";
   if (key >= "1" && key <= "8") return { activate: Number(key) - 1 };
@@ -126,7 +124,6 @@ const TAB_COMMAND_KEYBINDINGS: Record<Exclude<TabCommand, object>, string> = {
   "split-down": "Pane: Split Down",
   "new-terminal": "Terminal: New",
   "new-terminal-tab": "Terminal: New Tab",
-  "toggle-terminal": "Terminal: Toggle Dock",
   "prev-session": "Session: Previous",
   "next-session": "Session: Next",
   "prev-session-in-tab": "Session: Previous in Current Tab",
@@ -244,9 +241,7 @@ export function focusedBusyAgentSessionId(
   activeTabId: string,
   tabs: readonly EscapeFocusTab[],
   sessions: readonly EscapeFocusSession[],
-  projectTerminalFocused: boolean,
 ): string | null {
-  if (projectTerminalFocused) return null;
   const tab = tabs.find((entry) => entry.id === activeTabId);
   if (!tab || tab.diffFocused) return null;
   const session = sessions.find((entry) => entry.id === tab.focusedId);

@@ -149,7 +149,7 @@ pub fn dispatch(app: &AppHandle, id: &str) {
         | "split_right" | "split_down" | "focus_left" | "focus_right" | "focus_up"
         | "focus_down" | "sidebar_opacity" | "open_project" | "go_to_file" | "open_search"
         | "open_inbox" | "open_notes" | "find_in_project" | "find" | "new_terminal"
-        | "new_terminal_tab" | "toggle_terminal" | "open_model_picker" | "open_settings"
+        | "new_terminal_tab" | "open_model_picker" | "open_settings"
         | "check_for_updates" => {
             let _ = app.emit(id, ());
         }
@@ -271,14 +271,6 @@ fn build(
         "New Terminal Tab",
         "CmdOrCtrl+Shift+`",
         "Terminal: New Tab",
-        overrides,
-    )?;
-    let toggle_terminal = menu_item(
-        app,
-        "toggle_terminal",
-        "Toggle Terminal",
-        "CmdOrCtrl+J",
-        "Terminal: Toggle Dock",
         overrides,
     )?;
     let split_right = menu_item(
@@ -483,7 +475,6 @@ fn build(
         .item(&toggle_session_sidebar)
         .item(&open_inbox)
         .item(&open_notes)
-        .item(&toggle_terminal)
         .item(&open_model_picker)
         .separator()
         .item(&focus_left)

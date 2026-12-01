@@ -8,6 +8,7 @@ import {
   isTerminalTab,
   leafIds,
   newTab,
+  newTerminalWorkspaceTab,
   type CommitTabSource,
   type EditorPane,
   type FilePaneTab,
@@ -17,13 +18,6 @@ import {
   type WorkspaceTab,
 } from "./layout";
 import type { ReleaseNotesTabSource } from "../../../app/model/releaseNotes";
-import {
-  clampDockSize,
-  isDockSide,
-  type DockSide,
-  type ProjectTerminalDock,
-} from "../../projects/model/projectTerminal";
-import { normalizeProjectPath } from "../../projects/model/recents";
 import { pathKey } from "../../../shared/lib/paths";
 import { parseRemotePath, remotePath } from "../../connections/model/remoteProjects";
 import {
@@ -61,13 +55,11 @@ export type WorkspaceSnapshot = {
   sessions: WorkspaceSessionStub[];
   activeTabId: string;
   projectCwd: string;
-  projectTerminals: ProjectTerminalDock[];
   projectReturnTargets?: {
     projectPath: string;
     tabId?: string;
     paneId?: string;
   }[];
-  lastDockSide?: DockSide;
 };
 
 export function collectWorkspaceSnapshot(
@@ -76,8 +68,6 @@ export function collectWorkspaceSnapshot(
   activeTabId: string,
   projectCwd: string,
   memory: ProjectReturnMemory,
-  projectTerminals: ProjectTerminalDock[] = [],
-  lastDockSide?: DockSide,
   keepTab?: (tab: WorkspaceTab) => boolean,
 ): WorkspaceSnapshot {
   // Tabs left out (another worktree's, say) do not reopen, and neither do
@@ -100,10 +90,6 @@ export function collectWorkspaceSnapshot(
       .filter((stub): stub is WorkspaceSessionStub => stub != null),
     activeTabId,
     projectCwd: projectCwd.trim() || "~",
-    projectTerminals: projectTerminals
-      .map(sanitizeProjectTerminal)
-      .filter((dock): dock is ProjectTerminalDock => dock != null),
-    ...(isDockSide(lastDockSide) ? { lastDockSide } : {}),
   });
   return withProjectReturnTargets(snapshot, memory);
 }
@@ -209,14 +195,16 @@ export function parseWorkspaceSnapshot(raw: unknown): WorkspaceSnapshot | null {
     projectCwd?: unknown;
     projectTerminals?: unknown;
     projectReturnTargets?: unknown;
-    lastDockSide?: unknown;
   };
   if (!Array.isArray(value.tabs) || typeof value.activeTabId !== "string") {
     return null;
   }
-  const tabs = value.tabs
-    .map(sanitizeTab)
-    .filter((tab): tab is WorkspaceTab => tab != null);
+  const tabs = [
+    ...value.tabs
+      .map(sanitizeTab)
+      .filter((tab): tab is WorkspaceTab => tab != null),
+    ...legacyDockTerminalTabs(value.projectTerminals),
+  ];
   if (tabs.length === 0) return null;
   const sessions = Array.isArray(value.sessions)
     ? value.sessions
@@ -230,21 +218,11 @@ export function parseWorkspaceSnapshot(raw: unknown): WorkspaceSnapshot | null {
     typeof value.projectCwd === "string" && value.projectCwd.trim()
       ? value.projectCwd.trim()
       : "~";
-  const projectTerminals = Array.isArray(value.projectTerminals)
-    ? value.projectTerminals
-        .map(sanitizeProjectTerminal)
-        .filter((dock): dock is ProjectTerminalDock => dock != null)
-    : [];
-  const lastDockSide = isDockSide(value.lastDockSide)
-    ? value.lastDockSide
-    : undefined;
   const snapshot = withoutInboxSessions({
     tabs,
     sessions,
     activeTabId,
     projectCwd,
-    projectTerminals,
-    lastDockSide,
   });
   return snapshot.tabs.length > 0
     ? withProjectReturnTargets(
@@ -337,14 +315,12 @@ export function hydrateWorkspaceSnapshot(
     sessions: [...sessions.values()],
     activeTabId,
     projectCwd,
-    projectTerminals: parsed.projectTerminals,
     projectReturnMemory: reconcileProjectReturn({
       memory: parseProjectReturnTargets(parsed.projectReturnTargets),
       tabs,
       sessions: [...sessions.values()],
       activeTabId,
     }),
-    lastDockSide: parsed.lastDockSide,
   };
 }
 
@@ -689,27 +665,20 @@ function sanitizeReleaseNotes(raw: unknown): ReleaseNotesTabSource | undefined {
   return { version: version.trim() };
 }
 
-function sanitizeProjectTerminal(raw: unknown): ProjectTerminalDock | null {
-  if (!raw || typeof raw !== "object") return null;
-  const value = raw as Record<string, unknown>;
-  if (typeof value.projectPath !== "string" || !value.projectPath.trim()) {
-    return null;
-  }
-  if (!isDockSide(value.side)) return null;
-  const pane = sanitizePane(value.pane);
-  if (!pane) return null;
-  const files = pane.files.filter(isTerminalTab);
-  if (files.length === 0) return null;
-  const activeFileId = files.some((file) => file.id === pane.activeFileId)
-    ? pane.activeFileId
-    : files[0].id;
-  return {
-    projectPath: normalizeProjectPath(value.projectPath),
-    pane: { ...pane, files, activeFileId },
-    side: value.side,
-    size: clampDockSize(value.side, Number(value.size)),
-    open: value.open !== false,
-  };
+/**
+ * Snapshots from before terminals moved into the tab bar kept them in a
+ * per-project dock. Reopen each of those terminals as its own tab.
+ */
+function legacyDockTerminalTabs(raw: unknown): WorkspaceTab[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((dock) => {
+    if (!dock || typeof dock !== "object") return [];
+    const pane = sanitizePane((dock as Record<string, unknown>).pane);
+    if (!pane) return [];
+    return pane.files
+      .filter(isTerminalTab)
+      .map((file) => newTerminalWorkspaceTab(file));
+  });
 }
 
 function sanitizePlan(raw: unknown): PlanTabSource | undefined {

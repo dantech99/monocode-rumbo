@@ -1,5 +1,4 @@
 import { leafIds, type WorkspaceTab } from "../../features/workspace/model/layout";
-import type { ProjectTerminalDock } from "../../features/projects/model/projectTerminal";
 import type { Session } from "../../features/sessions/model/session";
 
 export type WindowTransferPayload = {
@@ -8,7 +7,6 @@ export type WindowTransferPayload = {
   activeTabId: string;
   projectCwd: string;
   dirtyFileIds: string[];
-  projectTerminals?: ProjectTerminalDock[];
 };
 
 export function collectWindowTransfer(
@@ -18,7 +16,6 @@ export function collectWindowTransfer(
   activeTabId: string,
   dirtyFiles: Set<string>,
   fallbackCwd: string,
-  projectTerminals: ProjectTerminalDock[] = [],
 ): WindowTransferPayload | null {
   const idSet = new Set(tabIds);
   const movingTabs = tabs.filter((tab) => idSet.has(tab.id));
@@ -49,6 +46,5 @@ export function collectWindowTransfer(
     activeTabId: activeTabIdInGroup,
     projectCwd: movingSessions[0]?.cwd ?? fallbackCwd,
     dirtyFileIds: [...dirtyInTabs],
-    ...(projectTerminals.length > 0 ? { projectTerminals } : {}),
   };
 }

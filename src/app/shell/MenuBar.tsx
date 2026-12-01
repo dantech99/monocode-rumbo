@@ -20,7 +20,6 @@ type MenuKey = "file" | "view" | "terminal";
 type Props = {
   onNew: () => void;
   onNewTerminal?: () => void;
-  onToggleTerminal?: () => void;
   onGoToFile?: () => void;
   onToggleSidebar: () => void;
   onToggleSessionSidebar: () => void;
@@ -41,7 +40,6 @@ type Props = {
 export function MenuBar({
   onNew,
   onNewTerminal,
-  onToggleTerminal,
   onGoToFile,
   onToggleSidebar,
   onToggleSessionSidebar,
@@ -144,9 +142,6 @@ export function MenuBar({
         case "new_terminal":
           onNewTerminal?.();
           break;
-        case "toggle_terminal":
-          onToggleTerminal?.();
-          break;
         case "new_window":
           void invoke("open_new_window").catch(() => {});
           break;
@@ -218,7 +213,6 @@ export function MenuBar({
       onGoToFile,
       onNew,
       onNewTerminal,
-      onToggleTerminal,
       onPickProject,
       onSearch,
       onOpenInbox,
@@ -335,12 +329,6 @@ export function MenuBar({
             : []),
           {
             kind: "item",
-            id: "toggle_terminal",
-            label: "Toggle Terminal",
-            shortcut: shortcut("Terminal: Toggle Dock", `${MOD}J`),
-          },
-          {
-            kind: "item",
             id: "open_model_picker",
             label: "Switch Model…",
             shortcut: shortcut("App: Switch Model", `${MOD}.`),
@@ -373,12 +361,6 @@ export function MenuBar({
             id: "new_terminal",
             label: "New Terminal",
             shortcut: shortcut("Terminal: New", `${MOD}\``),
-          },
-          {
-            kind: "item",
-            id: "toggle_terminal",
-            label: "Toggle Terminal",
-            shortcut: shortcut("Terminal: Toggle Dock", `${MOD}J`),
           },
         ];
     }
