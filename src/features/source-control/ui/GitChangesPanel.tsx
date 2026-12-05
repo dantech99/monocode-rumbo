@@ -53,6 +53,7 @@ import {
   gitPull,
   gitPush,
   gitRangeContext,
+  gitRemoteBranches,
   gitStageAll,
   gitStageFile,
   gitSync,
@@ -384,6 +385,8 @@ function ChangedFiles({
   const [changesExpanded, setChangesExpanded] = useState(changesOpen);
   const [view, setView] = useState<ChangesView>(changesView);
   const { pr, reload: reloadPr } = usePrStatus(cwd, index?.branch);
+  const [prBase, setPrBase] = useState<string>();
+  useEffect(() => setPrBase(undefined), [cwd, index?.branch]);
   const staged = useMemo(() => files.filter((file) => file.staged), [files]);
   const unstaged = useMemo(
     () => files.filter((file) => file.unstaged),
@@ -666,14 +669,14 @@ function ChangedFiles({
 
   const openCreatedPr = async () => {
     const content = isRemoteProjectPath(cwd)
-      ? await remotePrContent(cwd)
-      : await generatePrContent(cwd, textHarness);
+      ? await remotePrContent(cwd, prBase)
+      : await generatePrContent(cwd, textHarness, prBase);
     if (!content) throw new Error("Could not prepare pull request content");
     const url = await gitPrCreate(
       cwd,
       content.title,
       content.body,
-      content.base,
+      prBase ?? content.base,
       content.head,
     );
     const number = Number(/\/pull\/(\d+)(?:[/?#]|$)/.exec(url)?.[1]);
@@ -848,6 +851,9 @@ function ChangedFiles({
             canPublish={canPublish}
             canCreatePr={canCreatePr}
             canViewPr={canViewPr}
+            cwd={cwd}
+            prBase={prBase}
+            onPrBaseChange={setPrBase}
             onSync={() => void sync()}
             onCreatePr={() => void createPr()}
             onViewPr={() => {
@@ -1029,6 +1035,9 @@ export function GitSyncActions({
   canPublish,
   canCreatePr,
   canViewPr,
+  cwd,
+  prBase,
+  onPrBaseChange,
   onSync,
   onCreatePr,
   onViewPr,
@@ -1043,11 +1052,34 @@ export function GitSyncActions({
   canPublish: boolean;
   canCreatePr: boolean;
   canViewPr: boolean;
+  cwd: string;
+  prBase: string | undefined;
+  onPrBaseChange: (base: string) => void;
   onSync: () => void;
   onCreatePr: () => void;
   onViewPr: () => void;
 }) {
+  const [remoteBranches, setRemoteBranches] = useState<string[]>([]);
+  const listBases = hasRemote && !hasOpenPr && !onDefault;
+  useEffect(() => {
+    if (!listBases) return;
+    let stale = false;
+    void Promise.resolve(gitRemoteBranches(cwd))
+      .then((names) => {
+        if (!stale) setRemoteBranches(names ?? []);
+      })
+      .catch(() => {
+        if (!stale) setRemoteBranches([]);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [cwd, listBases, index.branch, index.head]);
   if (!hasRemote) return null;
+  const base = prBase ?? index.defaultBranch ?? "";
+  const baseOptions = [
+    ...new Set([base, ...remoteBranches].filter((name) => name !== index.branch)),
+  ].filter(Boolean);
   const ahead = index.ahead;
   const behind = index.behind;
   const dest =
@@ -1064,8 +1096,8 @@ export function GitSyncActions({
         : behind > 0
           ? `Pull ${behind} commit${behind === 1 ? "" : "s"} from ${dest}`
           : `Push ${ahead} commit${ahead === 1 ? "" : "s"} to ${dest}`;
-  const createTitle = index.defaultBranch
-    ? `Create a pull request into ${index.defaultBranch}`
+  const createTitle = base
+    ? `Create a pull request into ${base}`
     : "Create pull request";
   const viewTitle = pr?.title
     ? `View PR #${pr.number}: ${pr.title}`
@@ -1121,6 +1153,24 @@ export function GitSyncActions({
             </span>
           ) : null}
         </button>
+      ) : null}
+      {showCreatePr && baseOptions.length > 1 ? (
+        <label className="flex min-w-0 items-center gap-2 text-[12px] text-content/55">
+          <span className="shrink-0">Base</span>
+          <select
+            aria-label="Pull request base branch"
+            value={base}
+            disabled={!!busy}
+            onChange={(event) => onPrBaseChange(event.target.value)}
+            className="h-7 min-w-0 flex-1 rounded-md bg-content/10 px-1.5 text-content outline-none disabled:opacity-40"
+          >
+            {baseOptions.map((name) => (
+              <option key={name} value={name} className="bg-background-base text-content">
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
       ) : null}
       {showCreatePr ? (
         <button
@@ -1239,8 +1289,8 @@ type ChangeDir = {
   status: string | null;
 };
 
-export async function remotePrContent(cwd: string) {
-  const range = await gitRangeContext(cwd);
+export async function remotePrContent(cwd: string, base?: string) {
+  const range = await gitRangeContext(cwd, base);
   const commits = range.commitSummary.trim();
   const firstCommit = commits
     .split(/\r?\n/, 1)[0]

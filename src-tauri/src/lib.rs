@@ -351,6 +351,7 @@ pub fn run() {
             fs::git_pull,
             fs::git_sync,
             fs::git_range_context,
+            fs::git_remote_branches,
             fs::git_pr_status,
             fs::git_pr_create,
             fs::git_github_status,
