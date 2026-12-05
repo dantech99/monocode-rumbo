@@ -1513,6 +1513,21 @@ pub async fn git_github_work_item_comment(
     .map_err(|e| e.to_string())?
 }
 
+/// Close or reopen a GitHub issue via `gh`.
+#[tauri::command]
+pub async fn git_github_issue_action(
+    cwd: String,
+    repo: String,
+    number: i64,
+    action: String,
+) -> Result<GitHubWorkItem, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        git_github_issue_action_for(&expand_home(&cwd), &repo, number, &action)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Merge or change the lifecycle state of a GitHub pull request via `gh`.
 #[tauri::command]
 pub async fn git_github_pr_action(
@@ -3175,6 +3190,30 @@ fn github_pr_action_args(repo: &str, number: i64, action: &str) -> Result<Vec<St
         _ => return Err("Unknown GitHub pull request action".into()),
     };
     Ok(args.into_iter().map(str::to_string).collect())
+}
+
+fn git_github_issue_action_for(
+    root: &Path,
+    repo: &str,
+    number: i64,
+    action: &str,
+) -> Result<GitHubWorkItem, String> {
+    if number <= 0 {
+        return Err("GitHub issue number must be positive".into());
+    }
+    let action = match action.trim() {
+        "close" => "close",
+        "reopen" => "reopen",
+        _ => return Err("Unknown GitHub issue action".into()),
+    };
+    let (owner, name) = split_github_repo(repo)?;
+    let slug = format!("{owner}/{name}");
+    gh_run(
+        root,
+        &["issue", action, &number.to_string(), "--repo", &slug],
+        true,
+    )?;
+    git_github_work_item_for(root, repo, "issue", number)
 }
 
 fn git_github_pr_action_for(

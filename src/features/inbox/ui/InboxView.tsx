@@ -62,6 +62,7 @@ import {
   inboxItemKey,
   inboxItemRef,
   inboxItemStatus,
+  updateCachedInboxItem,
   inboxListIsFresh,
   inboxProjectsForRail,
   listInboxItems,
@@ -112,6 +113,7 @@ import {
   loadInboxStateViews,
   saveInboxStateViews,
 } from "../model/inboxStateView";
+import { IssueStateSelect } from "./IssueStateSelect";
 import { copyText } from "../../../platform/tauri/clipboard";
 import { projectKey, projectName } from "../../../shared/lib/paths";
 import { inProjectScope } from "../../projects/model/projectScope";
@@ -691,22 +693,29 @@ export function InboxView({
   }, [cwd, items, target, targetSelectionKey]);
 
   const stateView = stateViews[source];
+  const [movedKey, setMovedKey] = useState<string | null>(null);
+  const shownKeyRef = useRef<string | null>(null);
+  useEffect(() => setMovedKey(null), [source, stateView]);
+  useEffect(() => {
+    setMovedKey((key) => (key === selectedKey ? key : null));
+  }, [selectedKey]);
   const stateOptions = useMemo(
     () => inboxStateOptions(scopedItems, source, stateView),
     [scopedItems, source, stateView],
   );
   const visibleItems = useMemo(() => {
     if (!sourceAvailable) return [];
-    const visible = applyInboxStateView(
-      applyInboxFilters(
-        scopedItems,
-        activeFilters,
-        searchInput,
-        Date.now(),
-        source,
-      ),
-      stateView,
+    const filtered = applyInboxFilters(
+      scopedItems,
+      activeFilters,
+      searchInput,
+      Date.now(),
+      source,
     );
+    const inState = applyInboxStateView(filtered, stateView);
+    const moved = filtered.find((item) => inboxItemKey(item) === movedKey);
+    const visible =
+      moved && !inState.includes(moved) ? [moved, ...inState] : inState;
     if (!target || source !== "github") return visible;
     const targeted =
       items.find((item) => inboxItemMatchesLinkedWorkItem(item, target)) ??
@@ -722,6 +731,7 @@ export function InboxView({
     searchInput,
     source,
     sourceAvailable,
+    movedKey,
     stateView,
     target,
     targetItem,
@@ -766,8 +776,15 @@ export function InboxView({
     !!targetSelectionKey && selectedKey === targetSelectionKey;
   const selected =
     selectedByKey ?? (waitingForTarget ? null : visibleItems[0]) ?? null;
+  shownKeyRef.current = selected ? inboxItemKey(selected) : null;
   const updateInboxItem = useCallback((next: InboxItem) => {
     const key = inboxItemKey(next);
+    updateCachedInboxItem(next);
+    // A change that lands after the user moved on must not pull them back.
+    if (shownKeyRef.current === key) {
+      setMovedKey(key);
+      setSelectedKey(key);
+    }
     setItems((current) =>
       current.map((entry) => (inboxItemKey(entry) === key ? next : entry)),
     );
@@ -2575,6 +2592,9 @@ export function InboxDetail({
                     headRef={headRef}
                     onChange={onItemChange}
                   />
+                ) : null}
+                {item.kind === "issue" || linear ? (
+                  <IssueStateSelect item={item} onChange={onItemChange} />
                 ) : null}
                 {onDiscuss ? (
                   <button

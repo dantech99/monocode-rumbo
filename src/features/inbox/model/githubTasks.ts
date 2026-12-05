@@ -549,6 +549,36 @@ export async function githubPrAction(
   return item;
 }
 
+/** Keep the list snapshot in step with a state change made from the app. */
+export function updateCachedInboxItem(next: InboxItem) {
+  if (!inboxListCache) return;
+  const key = inboxItemKey(next);
+  inboxListCache = {
+    ...inboxListCache,
+    items: inboxListCache.items.map((cached) =>
+      inboxItemKey(cached) === key ? next : cached,
+    ),
+  };
+}
+
+/** Close or reopen an issue and return GitHub's fresh state. */
+export async function githubIssueAction(
+  cwd: string,
+  repo: string,
+  number: number,
+  action: "close" | "reopen",
+): Promise<GithubWorkItem> {
+  const item = await invoke<GithubWorkItem>("git_github_issue_action", {
+    cwd,
+    repo,
+    number,
+    action,
+  });
+  workItemByKey.set(workItemLookupKey(repo, "issue", number), item);
+  recordInboxSelfActivity({ provider: "github", kind: "issue", repo, number });
+  return item;
+}
+
 export function githubReviewDecisionLabel(decision: string): string {
   switch (decision.trim().toUpperCase()) {
     case "APPROVED":
