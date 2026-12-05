@@ -7,8 +7,11 @@ import {
   CheckCheck,
   CheckCircle,
   ChevronDown,
+  CircleAlert,
+  CircleDashed,
   CircleDot,
   CircleX,
+  Clock,
   Copy,
   ExternalLink,
   GitCompare,
@@ -28,6 +31,7 @@ import {
   type IconComponent,
 } from "../../../shared/ui/icons";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -58,6 +62,7 @@ import {
   inboxItemKey,
   inboxItemRef,
   inboxItemStatus,
+  updateCachedInboxItem,
   inboxListIsFresh,
   inboxProjectsForRail,
   listInboxItems,
@@ -80,6 +85,7 @@ import {
 } from "../model/githubTasks";
 import {
   applyInboxFilters,
+  DEFAULT_INBOX_STATUS_FILTER,
   connectableInboxSources,
   hasActiveInboxFilters,
   loadInboxConnections,
@@ -99,6 +105,15 @@ import {
   type InboxFilters,
   type InboxSource,
 } from "../model/inboxFilters";
+import {
+  applyInboxStateView,
+  inboxStateName,
+  inboxStateOptions,
+  INBOX_ALL_STATES,
+  loadInboxStateViews,
+  saveInboxStateViews,
+} from "../model/inboxStateView";
+import { IssueStateSelect } from "./IssueStateSelect";
 import { copyText } from "../../../platform/tauri/clipboard";
 import { projectKey, projectName } from "../../../shared/lib/paths";
 import { inProjectScope } from "../../projects/model/projectScope";
@@ -414,6 +429,7 @@ export function InboxView({
   );
   const [targetItem, setTargetItem] = useState<InboxItem | null>(null);
   const [filters, setFilters] = useState(loadInboxFilters);
+  const [stateViews, setStateViews] = useState(loadInboxStateViews);
   const [connections, setConnections] = useState(loadInboxConnections);
   const [source, setSource] = useState(() =>
     resolveInboxSource(loadInboxSource(), connections),
@@ -462,7 +478,8 @@ export function InboxView({
   const activeFilters = useMemo(
     () =>
       pruneInboxFilters(
-        filters,
+        // The state dropdown replaces the menu's old status checkboxes.
+        { ...filters, status: DEFAULT_INBOX_STATUS_FILTER },
         shownProjects.map((project) => project.path),
       ),
     [filters, shownProjects],
@@ -675,15 +692,30 @@ export function InboxView({
     };
   }, [cwd, items, target, targetSelectionKey]);
 
+  const stateView = stateViews[source];
+  const [movedKey, setMovedKey] = useState<string | null>(null);
+  const shownKeyRef = useRef<string | null>(null);
+  useEffect(() => setMovedKey(null), [source, stateView]);
+  useEffect(() => {
+    setMovedKey((key) => (key === selectedKey ? key : null));
+  }, [selectedKey]);
+  const stateOptions = useMemo(
+    () => inboxStateOptions(scopedItems, source, stateView),
+    [scopedItems, source, stateView],
+  );
   const visibleItems = useMemo(() => {
     if (!sourceAvailable) return [];
-    const visible = applyInboxFilters(
+    const filtered = applyInboxFilters(
       scopedItems,
       activeFilters,
       searchInput,
       Date.now(),
       source,
     );
+    const inState = applyInboxStateView(filtered, stateView);
+    const moved = filtered.find((item) => inboxItemKey(item) === movedKey);
+    const visible =
+      moved && !inState.includes(moved) ? [moved, ...inState] : inState;
     if (!target || source !== "github") return visible;
     const targeted =
       items.find((item) => inboxItemMatchesLinkedWorkItem(item, target)) ??
@@ -699,6 +731,8 @@ export function InboxView({
     searchInput,
     source,
     sourceAvailable,
+    movedKey,
+    stateView,
     target,
     targetItem,
   ]);
@@ -731,7 +765,8 @@ export function InboxView({
   );
 
   const searchNarrowed = searchInput.trim().length > 0;
-  const narrowedByUser = searchNarrowed || filtersActive;
+  const narrowedByUser =
+    searchNarrowed || filtersActive || stateView !== INBOX_ALL_STATES;
   const sourceError = providerErrors[source] ?? null;
 
   const selectedByKey = visibleItems.find(
@@ -741,8 +776,15 @@ export function InboxView({
     !!targetSelectionKey && selectedKey === targetSelectionKey;
   const selected =
     selectedByKey ?? (waitingForTarget ? null : visibleItems[0]) ?? null;
+  shownKeyRef.current = selected ? inboxItemKey(selected) : null;
   const updateInboxItem = useCallback((next: InboxItem) => {
     const key = inboxItemKey(next);
+    updateCachedInboxItem(next);
+    // A change that lands after the user moved on must not pull them back.
+    if (shownKeyRef.current === key) {
+      setMovedKey(key);
+      setSelectedKey(key);
+    }
     setItems((current) =>
       current.map((entry) => (inboxItemKey(entry) === key ? next : entry)),
     );
@@ -763,6 +805,7 @@ export function InboxView({
     linearHiddenTeamIds,
     searchInput,
     source,
+    stateView,
   ]);
 
   useEffect(() => {
@@ -928,6 +971,31 @@ export function InboxView({
           </button>
         </div>
       )}
+      {noSourcesConnected ? null : (
+        <label className="flex h-9 shrink-0 items-center gap-2 border-b border-stroke px-3 text-[12px] text-content/50">
+          State
+          <select
+            aria-label="Issue state"
+            value={stateView}
+            onChange={(event) => {
+              const next = { ...stateViews, [source]: event.target.value };
+              setStateViews(next);
+              saveInboxStateViews(next);
+            }}
+            className="h-7 min-w-0 flex-1 rounded-md bg-content/10 px-1.5 text-content outline-none"
+          >
+            {[...stateOptions, INBOX_ALL_STATES].map((option) => (
+              <option
+                key={option}
+                value={option}
+                className="bg-background-base text-content"
+              >
+                {option === INBOX_ALL_STATES ? "All" : option}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {readStatusError ? (
         <p role="alert" className="px-3 py-2 text-xs text-red-400">
           {readStatusError}
@@ -965,36 +1033,49 @@ export function InboxView({
           </p>
         ) : (
           <ul className="flex flex-col gap-0.5 p-1.5">
-            {shownItems.map((item) => {
+            {shownItems.map((item, index) => {
               const key = inboxItemKey(item);
               const projectId = projectKey(item.projectPath);
               const relatedSessions = relatedSessionsForInboxItem(
                 item,
                 sessions,
               );
+              const section =
+                stateView === INBOX_ALL_STATES ? inboxStateName(item) : null;
+              const previous = shownItems[index - 1];
+              const startsSection =
+                section !== null &&
+                (!previous || inboxStateName(previous) !== section);
               return (
-                <li key={key}>
-                  <InboxCard
-                    item={item}
-                    active={selected != null && key === inboxItemKey(selected)}
-                    logoPath={resolveTabGroupLogo(projectId, logos)}
-                    mascotName={resolveTabGroupMascot(projectId, groupMascots)}
-                    mascotColor={resolveTabGroupColor(
-                      projectId,
-                      groupColors,
-                      groupCustomColors,
-                      projectName(item.projectPath),
-                    )}
-                    relatedSessionCount={relatedSessions.length}
-                    onSelect={() => {
-                      markInboxItemSeen({
-                        key,
-                        updatedAt: item.updatedAt,
-                      });
-                      setSelectedKey(key);
-                    }}
-                  />
-                </li>
+                <Fragment key={key}>
+                  {startsSection ? (
+                    <li className="px-2.5 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-content/40">
+                      {section}
+                    </li>
+                  ) : null}
+                  <li>
+                    <InboxCard
+                      item={item}
+                      active={selected != null && key === inboxItemKey(selected)}
+                      logoPath={resolveTabGroupLogo(projectId, logos)}
+                      mascotName={resolveTabGroupMascot(projectId, groupMascots)}
+                      mascotColor={resolveTabGroupColor(
+                        projectId,
+                        groupColors,
+                        groupCustomColors,
+                        projectName(item.projectPath),
+                      )}
+                      relatedSessionCount={relatedSessions.length}
+                      onSelect={() => {
+                        markInboxItemSeen({
+                          key,
+                          updatedAt: item.updatedAt,
+                        });
+                        setSelectedKey(key);
+                      }}
+                    />
+                  </li>
+                </Fragment>
               );
             })}
             {hasMoreItems ? (
@@ -1374,7 +1455,20 @@ type InboxStatusMark = {
 };
 
 /** Status reads from the glyph first and the color second, so it survives color blindness. */
+const LINEAR_STATE_MARKS: Record<string, Omit<InboxStatusMark, "label">> = {
+  triage: { Icon: CircleAlert, className: "text-orange-400/90" },
+  backlog: { Icon: CircleDashed, className: "text-content/50" },
+  unstarted: { Icon: CircleDot, className: "text-sky-400/90" },
+  started: { Icon: Clock, className: "text-amber-400/90" },
+  completed: { Icon: CheckCircle, className: "text-violet-400/90" },
+  canceled: { Icon: CircleX, className: "text-content/50" },
+};
+
 export function inboxStatusMark(item: InboxItem): InboxStatusMark {
+  if (item.provider === "linear") {
+    const mark = LINEAR_STATE_MARKS[item.stateType?.toLowerCase() ?? ""];
+    if (mark) return { ...mark, label: item.state };
+  }
   const label = inboxItemStatus(item);
   const pr = item.kind === "pr";
   if (label === "Draft") {
@@ -2498,6 +2592,9 @@ export function InboxDetail({
                     headRef={headRef}
                     onChange={onItemChange}
                   />
+                ) : null}
+                {item.kind === "issue" || linear ? (
+                  <IssueStateSelect item={item} onChange={onItemChange} />
                 ) : null}
                 {onDiscuss ? (
                   <button

@@ -43,6 +43,7 @@ export function generateCommitMessage(
 export function generatePrContent(
   cwd: string,
   preferred?: HarnessId,
+  base?: string,
 ): Promise<(PrContent & { base: string; head: string }) | null> {
-  return generateHarnessPrContent(pickTextHarness(preferred), cwd);
+  return generateHarnessPrContent(pickTextHarness(preferred), cwd, base);
 }

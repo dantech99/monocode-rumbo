@@ -1159,8 +1159,21 @@ pub struct GitRangeContext {
 
 /// Commits and diff between the default branch and HEAD, for PR text generation.
 #[tauri::command]
-pub async fn git_range_context(cwd: String) -> Result<GitRangeContext, String> {
-    tauri::async_runtime::spawn_blocking(move || git_range_context_for(&expand_home(&cwd)))
+pub async fn git_range_context(
+    cwd: String,
+    base: Option<String>,
+) -> Result<GitRangeContext, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        git_range_context_for(&expand_home(&cwd), base.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Branch names on the primary remote, as pull request base candidates.
+#[tauri::command]
+pub async fn git_remote_branches(cwd: String) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || Ok(git_remote_branches_for(&expand_home(&cwd))))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -1495,6 +1508,21 @@ pub async fn git_github_work_item_comment(
             &body,
             &in_reply_to,
         )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Close or reopen a GitHub issue via `gh`.
+#[tauri::command]
+pub async fn git_github_issue_action(
+    cwd: String,
+    repo: String,
+    number: i64,
+    action: String,
+) -> Result<GitHubWorkItem, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        git_github_issue_action_for(&expand_home(&cwd), &repo, number, &action)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2938,18 +2966,33 @@ fn git_sync_changes_for(root: &Path) -> Result<(), String> {
     git_push_for(root)
 }
 
-fn git_range_context_for(root: &Path) -> Result<GitRangeContext, String> {
+fn git_remote_branches_for(root: &Path) -> Vec<String> {
+    let Some(remote) = git_remote_name(root) else {
+        return Vec::new();
+    };
+    let prefix = format!("refs/remotes/{remote}/");
+    git_run(root, &["for-each-ref", "--format=%(refname)", &prefix])
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix(&prefix))
+        .filter(|name| *name != "HEAD")
+        .map(str::to_string)
+        .collect()
+}
+
+fn git_range_context_for(root: &Path, base: Option<&str>) -> Result<GitRangeContext, String> {
     let head = git_branch(root).ok_or_else(|| "Not on a branch".to_string())?;
     let remote = git_remote_name(root);
-    let default_branch = git_default_branch(root, remote.as_deref())
-        .ok_or_else(|| "Could not resolve the default branch".to_string())?;
+    let base = match base.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(name) => git_branch_name(root, name)?,
+        None => git_default_branch(root, remote.as_deref())
+            .ok_or_else(|| "Could not resolve the default branch".to_string())?,
+    };
     let base_ref = match &remote {
-        Some(remote)
-            if git_ref_exists(root, &format!("refs/remotes/{remote}/{default_branch}")) =>
-        {
-            format!("{remote}/{default_branch}")
+        Some(remote) if git_ref_exists(root, &format!("refs/remotes/{remote}/{base}")) => {
+            format!("{remote}/{base}")
         }
-        _ => default_branch.clone(),
+        _ => base.clone(),
     };
     let spec = format!("{base_ref}...HEAD");
     let commit_summary =
@@ -2960,7 +3003,7 @@ fn git_range_context_for(root: &Path) -> Result<GitRangeContext, String> {
         return Err("No commits to include in a pull request".into());
     }
     Ok(GitRangeContext {
-        base: default_branch,
+        base,
         head,
         commit_summary,
         diff_summary,
@@ -3145,6 +3188,30 @@ fn github_pr_action_args(repo: &str, number: i64, action: &str) -> Result<Vec<St
         _ => return Err("Unknown GitHub pull request action".into()),
     };
     Ok(args.into_iter().map(str::to_string).collect())
+}
+
+fn git_github_issue_action_for(
+    root: &Path,
+    repo: &str,
+    number: i64,
+    action: &str,
+) -> Result<GitHubWorkItem, String> {
+    if number <= 0 {
+        return Err("GitHub issue number must be positive".into());
+    }
+    let action = match action.trim() {
+        "close" => "close",
+        "reopen" => "reopen",
+        _ => return Err("Unknown GitHub issue action".into()),
+    };
+    let (owner, name) = split_github_repo(repo)?;
+    let slug = format!("{owner}/{name}");
+    gh_run(
+        root,
+        &["issue", action, &number.to_string(), "--repo", &slug],
+        true,
+    )?;
+    git_github_work_item_for(root, repo, "issue", number)
 }
 
 fn git_github_pr_action_for(
@@ -8445,7 +8512,7 @@ mod tests {
         assert_eq!(index.upstream, None);
         assert_eq!(index.ahead, 1);
         assert_eq!(index.ahead_of_default, 1);
-        let range = git_range_context_for(&repo.0).unwrap();
+        let range = git_range_context_for(&repo.0, None).unwrap();
         assert_eq!(range.base, "main");
         assert_eq!(range.head, "feature");
         assert!(range.commit_summary.contains("feature work"));

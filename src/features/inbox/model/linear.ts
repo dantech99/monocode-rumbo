@@ -170,6 +170,30 @@ export async function linearIssueComment(
   return url;
 }
 
+export type LinearWorkflowState = {
+  id: string;
+  name: string;
+  type: string;
+};
+
+export function linearWorkflowStates(
+  teamId: string,
+): Promise<LinearWorkflowState[]> {
+  return invoke<LinearWorkflowState[]>("linear_workflow_states", { teamId });
+}
+
+export async function linearSetIssueState(
+  id: string,
+  stateId: string,
+): Promise<{ state: string; stateType: string }> {
+  const next = await invoke<{ state: string; stateType: string }>(
+    "linear_issue_set_state",
+    { id, stateId },
+  );
+  recordInboxSelfActivity({ provider: "linear", kind: "linear", id });
+  return next;
+}
+
 export function loadHiddenLinearTeamIds(): string[] {
   try {
     const raw = localStorage.getItem(TEAM_IDS_KEY);

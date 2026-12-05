@@ -229,6 +229,112 @@ pub async fn linear_issue_comment(
     .map_err(|error| error.to_string())?
 }
 
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinearWorkflowState {
+    pub id: String,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(skip)]
+    pub position: f64,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinearIssueState {
+    pub state: String,
+    pub state_type: String,
+}
+
+/// Workflow states of one team, in the order Linear shows them.
+#[tauri::command]
+pub async fn linear_workflow_states(
+    app: AppHandle,
+    team_id: String,
+) -> Result<Vec<LinearWorkflowState>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let token = require_token(&app)?;
+        let id = team_id.trim();
+        if !valid_linear_id(id) {
+            return Err("Missing Linear team".into());
+        }
+        let data = graphql_with_token(&token, WORKFLOW_STATES_QUERY, json!({ "id": id }))?;
+        parse_linear_workflow_states(&data)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn linear_issue_set_state(
+    app: AppHandle,
+    id: String,
+    state_id: String,
+) -> Result<LinearIssueState, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let token = require_token(&app)?;
+        let (id, state_id) = (id.trim(), state_id.trim());
+        if !valid_linear_id(id) || !valid_linear_id(state_id) {
+            return Err("Missing Linear issue or state".into());
+        }
+        let data = graphql_with_token(
+            &token,
+            ISSUE_SET_STATE_MUTATION,
+            json!({ "id": id, "input": { "stateId": state_id } }),
+        )?;
+        parse_linear_issue_state(&data)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn parse_linear_workflow_states(data: &Value) -> Result<Vec<LinearWorkflowState>, String> {
+    let nodes = data
+        .pointer("/team/states/nodes")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Linear did not return workflow states".to_string())?;
+    let mut states: Vec<LinearWorkflowState> = nodes
+        .iter()
+        .filter_map(|node| {
+            Some(LinearWorkflowState {
+                id: string_field(node, "id")?,
+                name: string_field(node, "name")?,
+                kind: string_field(node, "type").unwrap_or_default(),
+                position: node.get("position").and_then(Value::as_f64).unwrap_or(0.0),
+            })
+        })
+        .collect();
+    states.sort_by(|a, b| a.position.total_cmp(&b.position));
+    Ok(states)
+}
+
+fn parse_linear_issue_state(data: &Value) -> Result<LinearIssueState, String> {
+    let state = data
+        .pointer("/issueUpdate/issue/state")
+        .ok_or_else(|| "Linear did not update the issue".to_string())?;
+    Ok(LinearIssueState {
+        state: string_field(state, "name")
+            .ok_or_else(|| "Linear did not return the new state".to_string())?,
+        state_type: string_field(state, "type").unwrap_or_default(),
+    })
+}
+
+const WORKFLOW_STATES_QUERY: &str = r#"
+query InboxWorkflowStates($id: String!) {
+  team(id: $id) {
+    states { nodes { id name type position } }
+  }
+}
+"#;
+const ISSUE_SET_STATE_MUTATION: &str = r#"
+mutation InboxIssueSetState($id: String!, $input: IssueUpdateInput!) {
+  issueUpdate(id: $id, input: $input) {
+    success
+    issue { state { name type } }
+  }
+}
+"#;
 const VIEWER_QUERY: &str = "query { viewer { id } }";
 const TEAMS_QUERY: &str = r#"
 query {

@@ -28,6 +28,7 @@ vi.mock("../../../platform/tauri/fs", () => ({
   gitDiscardFile: vi.fn(async () => {}),
   gitPrCreate: vi.fn(async () => ""),
   gitRangeContext: vi.fn(),
+  gitRemoteBranches: vi.fn(async () => []),
   notifyGitChanged: vi.fn(),
   subscribeGitChanged: () => () => {},
   basename: (path: string) => path.split("/").pop() ?? path,
@@ -488,7 +489,7 @@ describe("GitChangesPanel remote pull request", () => {
     });
 
     expect(gitPush).toHaveBeenCalledWith(cwd);
-    expect(gitRangeContext).toHaveBeenCalledWith(cwd);
+    expect(gitRangeContext).toHaveBeenCalledWith(cwd, undefined);
     expect(generatePrContent).not.toHaveBeenCalled();
     expect(gitPrCreate).toHaveBeenCalledWith(
       cwd,

@@ -394,8 +394,15 @@ export type GitRangeContext = {
   diffPatch: string;
 };
 
-export function gitRangeContext(cwd: string): Promise<GitRangeContext> {
-  return invoke<GitRangeContext>("git_range_context", { cwd });
+export function gitRangeContext(
+  cwd: string,
+  base?: string,
+): Promise<GitRangeContext> {
+  return invoke<GitRangeContext>("git_range_context", { cwd, base });
+}
+
+export function gitRemoteBranches(cwd: string): Promise<string[]> {
+  return invoke<string[]>("git_remote_branches", { cwd });
 }
 
 export type GitPr = {
