@@ -2989,9 +2989,7 @@ fn git_range_context_for(root: &Path, base: Option<&str>) -> Result<GitRangeCont
             .ok_or_else(|| "Could not resolve the default branch".to_string())?,
     };
     let base_ref = match &remote {
-        Some(remote)
-            if git_ref_exists(root, &format!("refs/remotes/{remote}/{base}")) =>
-        {
+        Some(remote) if git_ref_exists(root, &format!("refs/remotes/{remote}/{base}")) => {
             format!("{remote}/{base}")
         }
         _ => base.clone(),
