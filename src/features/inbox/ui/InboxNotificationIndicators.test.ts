@@ -133,6 +133,10 @@ it.each([
       linear: true,
     });
     saveInboxSource(provider);
+    localStorage.setItem(
+      "monocode.inboxStateView",
+      JSON.stringify({ github: "all", linear: "all" }),
+    );
     listInboxItems.mockResolvedValue({ items: [item], errors: {} });
     updateNotificationPreferences([projectId], { disabled: [category] });
     const mount = () =>

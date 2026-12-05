@@ -117,13 +117,6 @@ export function InboxFiltersMenu({
     onChange({ ...filters, time });
   };
 
-  const toggleStatus = (key: keyof InboxFilters["status"]) => {
-    onChange({
-      ...filters,
-      status: { ...filters.status, [key]: !filters.status[key] },
-    });
-  };
-
   return (
     <Popover
       anchor={{ x, y }}
@@ -141,32 +134,6 @@ export function InboxFiltersMenu({
         checked={filters.assignedToMe}
         onClick={toggleAssigned}
       />
-
-      <SectionLabel>Status</SectionLabel>
-      <FilterItem
-        label="Open"
-        checked={filters.status.open}
-        onClick={() => toggleStatus("open")}
-      />
-      {!tracker ? (
-        <FilterItem
-          label="Draft"
-          checked={filters.status.draft}
-          onClick={() => toggleStatus("draft")}
-        />
-      ) : null}
-      <FilterItem
-        label="Closed"
-        checked={filters.status.closed}
-        onClick={() => toggleStatus("closed")}
-      />
-      {!tracker ? (
-        <FilterItem
-          label="Merged"
-          checked={filters.status.merged}
-          onClick={() => toggleStatus("merged")}
-        />
-      ) : null}
 
       <SectionLabel>Time</SectionLabel>
       {TIME_OPTIONS.map((option) => (
